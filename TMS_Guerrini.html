@@ -870,7 +870,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
           <label>Chasis mín. m³ fuera de Gran Mza<input type="number" id="achmin" min="0" value="10" class="qty" style="width:100%"></label>
           <label>Chasis propios<input type="number" id="anch" min="1" value="3" class="qty" style="width:100%"></label>
           <label>Jornada normal (h)<input type="number" id="ajor" min="1" step="0.01" value="9.58" class="qty" style="width:100%" title="9,58 h = 9:35"></label>
-          <label>Horas extras máx.<input type="number" id="aext" min="0" step="0.5" value="3" class="qty" style="width:100%"></label>
+          <label>Jornada máx. con extras (h)<input type="number" id="amx" min="1" step="0.5" value="12" class="qty" style="width:100%"></label>
+          <label>Costo de no enviar (% valorizado)<input type="number" id="apen" min="0" step="0.5" value="5" class="qty" style="width:100%" title="Para comparar: cuánto cuesta dejar un cliente para expreso o para otro día"></label>
           <label>Velocidad prom. (km/h)<input type="number" id="avel" min="10" value="60" class="qty" style="width:100%"></label>
           <label>Descarga por cliente (min)<input type="number" id="ades" min="0" value="30" class="qty" style="width:100%"></label>
           <label>Carga en depósito (min)<input type="number" id="acar" min="0" value="45" class="qty" style="width:100%"></label>
@@ -1139,12 +1140,59 @@ function priceGroup(T,su,stops){
   return best.length?{best:best[0],alts:best.slice(1)}:{best:null,alts:[]};
 }
 // plan: chasis propios para Mendoza y alrededores, semis contratados para el resto
+
+// ---- regiones de Mendoza (mapa de regiones propuestas) ----
+const REG_MZA={'UNICIPIO':['CAPITAL','MENDOZA','MENDOZA CIUDAD','CIUDAD','GODOY CRUZ','GUAYMALLEN','SAN FCO DEL MONTE','SAN FRANCISCO DEL MONTE','RODEO DE LA CRUZ','VILLANUEVA','DORREGO','BERMEJO','LAS HERAS','EL PLUMERILLO','EL ALGARROBAL','LUJAN DE CUYO','CHACRAS DE CORIA','PERDRIEL','CARRODILLA','MAIPU','SAN ROQUE','FRAY LUIS BELTRAN','COQUIMBITO','LUZURIAGA','GENERAL GUTIERREZ','RUSSELL','LUNLUNTA','BARRANCAS'],
+ 'SECANO':['LA PAZ','LAVALLE','TULUMAYA','COSTA DE ARAUJO','JOCOLI','SANTA ROSA','LAS CATITAS'],
+ 'ESTE':['SAN MARTIN','GENERAL SAN MARTIN','PALMIRA','JUNIN','RIVADAVIA','LA COLONIA','BUEN ORDEN'],
+ 'VALLE DE UCO':['TUNUYAN','TUPUNGATO','SAN CARLOS','EUGENIO BUSTOS','LA CONSULTA','VISTA FLORES','CHILECITO'],
+ 'SUR':['SAN RAFAEL','GENERAL ALVEAR','MALARGUE','REAL DEL PADRE','MONTE COMAN','LAS PAREDES','CUADRO NACIONAL']};
+const REG_CEN={'UNICIPIO':[-32.92,-68.83],'SECANO':[-32.72,-68.40],'ESTE':[-33.12,-68.45],'VALLE DE UCO':[-33.55,-69.05],'SUR':[-34.80,-68.40]};
+function regionMza(loc,ll){const l=N(loc);for(const[r,ls]of Object.entries(REG_MZA))if(ls.includes(l))return r;if(!ll)return'UNICIPIO';let b='UNICIPIO',bd=1e9;for(const[r,p]of Object.entries(REG_CEN)){const d=km(p,ll);if(d<bd){bd=d;b=r}}return b}
+// ---- optimización de semis: costo total = flete + desvío + costo de no enviar ----
+function optSemis(cands,o,opt){
+  const cap=opt.max,min=opt.min,maxC=opt.maxCli,pen=opt.pen??0.05,kmP=opt.kmP??1000,cache=new Map();
+  const price=t=>{const k=t.map(s=>s.key).sort().join('§');if(cache.has(k))return cache.get(k);let p=opt.price?opt.price(t):null;
+    if(p==null){const far=Math.max(...t.map(s=>s.d));p=2800*far+300000*Math.max(0,t.length-1)}cache.set(k,p);return p};
+  const tc=t=>{if(!t.length)return 0;const m=t.reduce((s,x)=>s+x.m3,0),ex=t.reduce((s,x)=>s+(x.ex||0),0);
+    if((m>cap+1e-6&&t.length>1)||t.length>maxC)return 1e15;if(m+0.05<min&&m+ex<min)return 1e15;
+    const r=routeKm(o,t),far=Math.max(...t.map(s=>s.d));return price(t)+kmP*Math.max(0,r-far)+(m+0.05<min?(min-m)*60000:0)};
+  const uc=x=>pen*x.val+50000;
+  const total=(T,U)=>T.reduce((s,t)=>s+tc(t),0)+U.reduce((s,x)=>s+uc(x),0);
+  // arranque: un camión candidato por cada cliente como semilla (sumando los cercanos que más volumen aportan); se eligen los que más ahorran
+  function build(seed,pool){const T=[seed];let m=seed.m3;const lim=Math.max(110,seed.d*0.35);
+    for(;;){if(T.length>=maxC)break;let best=null,bs=-1;for(const c of pool){if(T.includes(c)||m+c.m3>cap)continue;if(seed.d>300&&c.d<seed.d*0.25)continue;const near=Math.min(...T.map(s=>km(s.ll,c.ll)));if(near>lim)continue;const sc=(c.m3+0.01)/(near+50);if(sc>bs){bs=sc;best=c}}
+      if(!best)break;T.push(best);m+=best.m3}return T}
+  function construct(){const C=[];for(const c of cands){if(c.m3>=cap*0.9){C.push([c]);continue}const T=build(c,cands);if(tc(T)<1e14)C.push(T)}
+    const sav=t=>tc(t)-t.reduce((s,x)=>s+uc(x),0);C.sort((a,b)=>sav(a)-sav(b));
+    const used=new Set(),T=[];for(const t of C){if(sav(t)>=0||t.some(x=>used.has(x)))continue;t.forEach(x=>used.add(x));T.push(t)}
+    return improve(T,cands.filter(x=>!used.has(x)))}
+  function improve(T,U){T=T.map(t=>[...t]);U=[...U];let cur=total(T,U);
+    for(let pass=0;pass<40;pass++){let impr=false;
+      const groups=()=>[...T.map((t,i)=>({t,i})),{t:U,i:-1}];
+      // mover un cliente
+      for(const A of groups())for(const x of [...A.t]){for(const B of groups()){if(A===B||A.i===B.i)continue;
+        const a2=A.t.filter(y=>y!==x),b2=[...B.t,x];
+        const before=(A.i<0?A.t.reduce((s,y)=>s+uc(y),0):tc(A.t))+(B.i<0?B.t.reduce((s,y)=>s+uc(y),0):tc(B.t));
+        const after=(A.i<0?a2.reduce((s,y)=>s+uc(y),0):tc(a2))+(B.i<0?b2.reduce((s,y)=>s+uc(y),0):tc(b2));
+        if(after<before-1){if(A.i<0)U=a2;else T[A.i]=a2;if(B.i<0)U=b2;else T[B.i]=b2;impr=true;break}}}
+      // intercambiar clientes entre dos camiones o con los no enviados
+      for(let i=0;i<T.length;i++)for(const x of [...T[i]])for(const B of [...T.map((t,j)=>({t,j})).filter(o=>o.j!==i),{t:U,j:-1}])for(const y of [...B.t]){
+        const a2=T[i].filter(z=>z!==x).concat([y]),b2=B.t.filter(z=>z!==y).concat([x]);
+        const bc=B.j<0?(t=>t.reduce((s,z)=>s+uc(z),0)):tc;const before=tc(T[i])+bc(B.t),after=tc(a2)+bc(b2);
+        if(after<before-1){T[i]=a2;if(B.j<0)U=b2;else T[B.j]=b2;impr=true}}
+      // camiones que quedaron inválidos o vacíos
+      for(let i=T.length-1;i>=0;i--){if(!T[i].length)T.splice(i,1);else if(tc(T[i])>=1e14){U.push(...T[i]);T.splice(i,1);impr=true}}
+      const nt=total(T,U);if(!impr||nt>=cur-1){cur=nt;break}cur=nt}
+    return{T,U,cost:total(T,U)}}
+  return construct();
+}
 function planViajes(cl,su,opt){
   const o=ORIG[su].ll,P=cl.filter(c=>c.ll&&c.m3>0).map(c=>({...c,d:km(o,c.ll)}));
   const zone=new Set((opt.zona||[]).map(N));
   // zona chasis (Mendoza, San Juan, San Luis): por área; si un cliente o un área llega al mínimo de semi, va en semi
   const inZone=c=>su==='1'&&zone.has(N(c.prov));
-  const area=c=>N(c.prov)==='MENDOZA'&&c.d<=opt.radio?'MZA':N(c.prov)+(N(c.prov)==='MENDOZA'?' (LEJOS)':'');
+  const area=c=>N(c.prov)==='MENDOZA'?regionMza(c.loc,c.ll):N(c.prov);
   const local=P.filter(inZone),far=P.filter(c=>!inZone(c));
   const A={};for(const c of local)(A[area(c)]=A[area(c)]||[]).push(c);
   const ang=c=>Math.atan2(c.ll[0]-o[0],(c.ll[1]-o[1])*Math.cos(o[0]*Math.PI/180));
@@ -1152,9 +1200,9 @@ function planViajes(cl,su,opt){
   for(const[ak,cs]of Object.entries(A)){
     const tot=cs.reduce((s,c)=>s+c.m3,0);
     let rest=cs;
-    if(ak==='MZA'){const big=cs.filter(c=>c.m3>=opt.min);big.forEach(c=>semiExtra.push([c]));rest=cs.filter(c=>!big.includes(c))}
+    if(ak==='UNICIPIO'||ak==='SECANO'||ak==='ESTE'||ak==='VALLE DE UCO'||ak==='SUR'){const big=cs.filter(c=>c.m3>=opt.min);big.forEach(c=>semiExtra.push([c]));rest=cs.filter(c=>!big.includes(c))}
     else if(tot>=opt.min){semiExtra.push(...semis(cs));rest=[]}
-    if(ak==='MZA'){let cur=null;
+    if(ak==='UNICIPIO'){let cur=null;
       for(const c of [...rest].sort((a,b)=>ang(a)-ang(b)||a.d-b.d)){
         if(c.m3>opt.chasisM3){vueltas.push({keys:[c.key],st:[c],m3:c.m3,area:ak});continue}
         if(!cur||cur.m3+c.m3>opt.chasisM3||(opt.t&&vueltaHoras(o,[...cur.st,c],opt.t).h>opt.t.normal)){cur={keys:[],st:[],m3:0,area:ak};vueltas.push(cur)}cur.keys.push(c.key);cur.st.push(c);cur.m3+=c.m3}}
@@ -1173,9 +1221,9 @@ function planViajes(cl,su,opt){
         if(best&&bd<=Math.max(150,far1*0.35)){best.stops.push(...t.stops);best.m3+=t.m3;trucks.splice(trucks.indexOf(t),1);ch=true;break}}}
     return trucks.map(t=>t.stops);
   }
-  const all=[...semis(far),...semiExtra];
+  const opS=optSemis(far,o,opt);const all=[...opS.T,...semiExtra];
   all.sort((a,b)=>Math.max(...b.map(s=>s.d))-Math.max(...a.map(s=>s.d)));
-  return{semis:all.map(st=>st.map(s=>s.key)),vueltas:vueltas.map(v=>({keys:v.keys,area:v.area,...(opt.t?vueltaHoras(o,v.st,opt.t):{})}))};
+  return{noEnv:opS.U.map(s=>s.key),semis:all.map(st=>st.map(s=>s.key)),vueltas:vueltas.map(v=>({keys:v.keys,area:v.area,...(opt.t?vueltaHoras(o,v.st,opt.t):{})}))};
 }
 
 // ---- horas de una vuelta de chasis y reparto por chasis/día ----
@@ -1190,7 +1238,7 @@ function scheduleChasis(vs,nch,normal,extra){
     best.h+=v.h;best.ids.push(v.id)}
   return slots.map(s=>({...s,extra:Math.max(0,s.h-normal),excede:s.h>normal+extra}));
 }
-if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={vueltaHoras,scheduleChasis,parseTarifario,priceGroup,planViajes,km,geoOf,suggestTrucks,routeKm,ORIG,envClients,estVol,parseWorkbook,parseBase,msgAttachments,calcPend,route,N,NK,dkey,fromKey,modo};
+if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={regionMza,optSemis,vueltaHoras,scheduleChasis,parseTarifario,priceGroup,planViajes,km,geoOf,suggestTrucks,routeKm,ORIG,envClients,estVol,parseWorkbook,parseBase,msgAttachments,calcPend,route,N,NK,dkey,fromKey,modo};
 
 </script>
 <script>
@@ -1456,22 +1504,23 @@ function groupOf(ck){for(const[g,v]of Object.entries(GR))if(v.keys.includes(ck))
 function cinfo(c){const ck=ckey(c.cl,c.su),t=viajeTot(c);const L=c.ls[0];let a=null;const p=prov(L.pv);if(p&&PROV[p])a={p,l:L.loc||L.dep};if(!a)a=addrOf(c.cl);const g=geoOf(a);
   return{ck,c,cl:c.cl,su:c.su,m3:t.m3,val:t.val,u:t.u,ll:g?.ll,loc:g?.loc||'',prov:g?.prov||'',d:g?km(ORIG[c.su].ll,g.ll):null,key:ck}}
 function nextGid(){let n=1;const used=new Set(Object.values(GR).map(v=>v.n));while(used.has(n))n++;return n}
-const RULES=['acap','amin','amaxc','arad','ach','achmin','anch','ajor','aext','avel','ades','acar'],RDEF={acap:60,amin:50,amaxc:5,arad:100,ach:20,achmin:10,anch:3,ajor:9.58,aext:3,avel:60,ades:30,acar:45};
-{const r=ls.get('tms_rules2',{});RULES.forEach(k=>{$(k).value=r[k]??RDEF[k]});$('azona').value=r.azona||'MENDOZA, SAN JUAN, SAN LUIS'}
+const RULES=['acap','amin','amaxc','arad','ach','achmin','anch','ajor','amx','apen','avel','ades','acar'],RDEF={acap:60,amin:50,amaxc:5,arad:100,ach:20,achmin:10,anch:3,ajor:9.58,amx:12,apen:5,avel:60,ades:30,acar:45};
+{const r=ls.get('tms_rules3',{});RULES.forEach(k=>{$(k).value=r[k]??RDEF[k]});$('azona').value=r.azona||'MENDOZA, SAN JUAN, SAN LUIS'}
 const zona=()=>$('azona').value.split(/[,;]/).map(s=>s.trim()).filter(Boolean);
-const rule=k=>{const v=+$(k).value;return isNaN(v)||$(k).value===''?RDEF[k]:Math.max(['amin','arad','aext','ades','acar','achmin'].includes(k)?0:1,v)};
-const TT=()=>({vel:rule('avel'),fac:1.3,desc:rule('ades'),carga:rule('acar'),normal:rule('ajor'),extra:rule('aext')});
+const rule=k=>{const v=+$(k).value;return isNaN(v)||$(k).value===''?RDEF[k]:Math.max(['amin','arad','apen','ades','acar','achmin'].includes(k)?0:1,v)};
+const MZREG=['UNICIPIO','SECANO','ESTE','VALLE DE UCO'];
+const TT=()=>({vel:rule('avel'),fac:1.3,desc:rule('ades'),carga:rule('acar'),normal:rule('ajor'),extra:Math.max(0,rule('amx')-rule('ajor'))});
 const hm=h=>{const m=Math.round(h*60);return Math.floor(m/60)+':'+String(m%60).padStart(2,'0')+' h'};
 function suggestAll(){const su=$('asuc').value,fl=$('afl').value;
   for(const[g,v]of Object.entries(GR))if(v.su===su)delete GR[g];
-  const I=aClients().filter(c=>c.su===su&&(!fl||c.fl===fl)&&c.fl!=='Destino Retira').map(cinfo).filter(x=>x.u>0&&x.ll);
-  const P=planViajes(I,su,{radio:rule('arad'),chasisM3:rule('ach'),max:rule('acap'),min:rule('amin'),maxCli:rule('amaxc'),zona:zona(),t:TT()});
+  const I=aClients().filter(c=>c.su===su&&(!fl||c.fl===fl)&&c.fl!=='Destino Retira').map(c=>({...cinfo(c),ex:posibleExtraM3(c)})).filter(x=>x.u>0&&x.ll);
+  const P=planViajes(I,su,{pen:rule('apen')/100,price:st=>{const p=priceGroup(D.tar,su,st);return p&&p.best?p.best.total:null},radio:rule('arad'),chasisM3:rule('ach'),max:rule('acap'),min:rule('amin'),maxCli:rule('amaxc'),zona:zona(),t:TT()});
   const nch=rule('anch');let t=Date.now();
   const byI=Object.fromEntries(I.map(x=>[x.ck,x])),byC=Object.fromEntries(aClients().filter(c=>c.su===su).map(c=>[ckey(c.cl,c.su),c]));let desc=0;
   P.semis.forEach(keys=>{const m3=keys.reduce((s,k)=>s+(byI[k]?.m3||0),0),ex=keys.reduce((s,k)=>s+(byC[k]?posibleExtraM3(byC[k]):0),0);
     if(m3+0.05<rule('amin')&&m3+ex<rule('amin')){desc+=keys.length;return}const n=nextGid();GR['g'+(t++)]={n,su,keys,tipo:'semi'}});
-  const VV=P.vueltas.filter(v=>v.area==='MZA'||v.keys.reduce((s,k)=>s+(byI[k]?.m3||0),0)+0.05>=rule('achmin'));desc+=P.vueltas.length-VV.length;P.vueltas=VV;
-  const SCH=scheduleChasis(P.vueltas.map((v,i)=>({id:i,h:v.h,solo:v.area!=='MZA'})),nch,rule('ajor'),rule('aext'));const asg={};SCH.forEach(s=>s.ids.forEach((id,j)=>asg[id]={ch:s.ch,dia:s.dia,ord:j+1}));
+  const VV=P.vueltas.filter(v=>v.area==='UNICIPIO'||v.keys.reduce((s,k)=>s+(byI[k]?.m3||0),0)+0.05>=rule('achmin'));desc+=P.vueltas.length-VV.length;P.vueltas=VV;
+  const SCH=scheduleChasis(P.vueltas.map((v,i)=>({id:i,h:v.h,solo:!MZREG.includes(v.area)})),nch,rule('ajor'),TT().extra);const asg={};SCH.forEach(s=>s.ids.forEach((id,j)=>asg[id]={ch:s.ch,dia:s.dia,ord:j+1}));
   P.vueltas.forEach((v,i)=>{const n=nextGid();GR['g'+(t++)]={n,su,keys:v.keys,area:v.area,tipo:'chasis',chasis:asg[i].ch,dia:asg[i].dia,vuelta:asg[i].ord}});
   saveGR();ASEL=null;EDIT=null;renderArmar();renderConf();toast(`💡 ${Object.values(GR).filter(v=>v.su===su&&v.tipo==='semi').length} semis + ${P.vueltas.length} vueltas de chasis${desc?` · ${desc} clientes no justifican semi`:''}`)}
 function posibleExtraM3(c){let m=0;for(const l of c.ls){const x=Math.max(0,l.pos-planQ(l));m+=x*lvol(l)}return m}
@@ -1489,7 +1538,7 @@ function renderPlan(box){
   const sugJoin=x=>{if(!x.ll)return null;let best=null,bd=1e9;for(const o of S){if(o.st.length>=rule('amaxc')||o.m3+x.m3>cap)continue;const d=Math.min(...o.st.filter(s=>s.ll).map(s=>km(s.ll,x.ll)));if(d<bd){bd=d;best=o}}return best&&bd<=Math.max(150,(x.d||0)*0.3)?{o:best,d:bd}:null};
   const okS=S.filter(x=>x.ok),totF=okS.reduce((s,x)=>s+x.f,0),totVok=okS.reduce((s,x)=>s+x.val,0);
   // el reparto por chasis y día se recalcula siempre con las horas actuales (respeta jornada + extras)
-  const SC=scheduleChasis(V.map((x,i)=>({id:i,h:x.h,solo:x.v.area?x.v.area!=='MZA':(x.d0>rule('arad'))})),rule('anch'),T.normal,T.extra);
+  const SC=scheduleChasis(V.map((x,i)=>({id:i,h:x.h,solo:x.v.area?!MZREG.includes(x.v.area):(x.d0>rule('arad'))})),rule('anch'),T.normal,T.extra);
   const slots={};SC.forEach(s=>{slots[s.dia+'|'+s.ch]=s.ids.map(i=>V[i])});
   const nd=Math.max(0,...V.map(x=>x.v.dia||1)),hx=Object.values(slots).map(vs=>vs.reduce((s,x)=>s+x.h,0));
   const bar=(m,c,mn)=>`<div class="bar" style="height:8px;position:relative;margin:0;min-width:90px"><i style="width:${Math.min(100,m/c*100)}%;background:${m+0.05>=mn?'var(--grn)':'#ff9f0a'}"></i>${mn?`<b style="position:absolute;left:${mn/c*100}%;top:-2px;bottom:-2px;width:2px;background:var(--ink)"></b>`:''}</div>`;
@@ -1500,13 +1549,13 @@ function renderPlan(box){
     ${op?`<tr><td></td><td colspan="8" style="white-space:normal;background:var(--bg)">${o.pr?.best?`<div class="cm">💲 ${esc(o.pr.best.route)} · flete ${mon(o.pr.best.flete)}${o.pr.best.paradas?` + ${o.pr.best.paradas} parada${o.pr.best.paradas>1?'s':''} × ${mon(o.pr.best.parada)}`:''}${o.pr.alts.length?` · otras: ${o.pr.alts.map(a=>`${esc(a.carrier)} ${mon(a.total)}`).join(', ')}`:''}</div>`:''}</td></tr>`:''}`}).join('');
   const chRows=Object.keys(slots).sort((a,b)=>{const[da,ca]=a.split('|').map(Number),[db,cb]=b.split('|').map(Number);return da-db||ca-cb}).map(k=>{const[dia,ch]=k.split('|').map(Number),vs=slots[k].sort((a,b)=>(a.v.vuelta||0)-(b.v.vuelta||0)),h=vs.reduce((s,x)=>s+x.h,0),ext=Math.max(0,h-T.normal),exc=h>T.normal+T.extra,id='c'+k,op=PO.has(id);
     return`<tr><td></td><td><b>Día ${dia}</b><div class="cm">${nthBiz(dia).toLocaleDateString('es-AR',{weekday:'short',day:'2-digit',month:'2-digit'})}</div></td><td>🚚 Chasis ${ch}</td>
-      <td style="white-space:normal">${vs.map(x=>`<div style="margin-bottom:4px"><span class="pill gbadge">Viaje ${x.v.n}</span> <b>${esc(cap1(x.v.area==='MZA'?'Gran Mendoza':x.v.area||''))}</b> · ${m3f(x.m3)} m³ · ${hm(x.h)}${x.m3>rule('ach')?' <span class="pill warn">excede m³</span>':''}${(x.ord||[]).map(k=>byK[k]).filter(Boolean).map((s,i)=>`<div style="line-height:1.5">${i+1}. ${cl(s)} <span class="cm">· ${mon(s.val)}</span></div>`).join('')}</div>`).join('')}</td>
+      <td style="white-space:normal">${vs.map(x=>`<div style="margin-bottom:4px"><span class="pill gbadge">Viaje ${x.v.n}</span> <b>${esc(cap1(x.v.area==='UNICIPIO'?'Gran Mendoza':x.v.area||''))}</b> · ${m3f(x.m3)} m³ · ${hm(x.h)}${x.m3>rule('ach')?' <span class="pill warn">excede m³</span>':''}${(x.ord||[]).map(k=>byK[k]).filter(Boolean).map((s,i)=>`<div style="line-height:1.5">${i+1}. ${cl(s)} <span class="cm">· ${mon(s.val)}</span></div>`).join('')}</div>`).join('')}</td>
       <td class="num">${n0(vs.reduce((s,x)=>s+x.km,0))} km</td><td class="num"><b>${hm(h)}</b></td><td>${exc?`<span class="pill bad">No entra: ${hm(h)} (máx. ${hm(T.normal+T.extra)})</span>`:ext>0.01?`<span class="pill warn">${hm(ext)} extras</span>`:'<span class="pill ok">En jornada</span>'}</td><td class="num">${mon(vs.reduce((s,x)=>s+x.val,0))}</td></tr>
 `}).join('');
   const sueltRows=sueltos.sort((a,b)=>(b.d??0)-(a.d??0)).map(x=>{const j=sugJoin(x);return`<tr><td><b>${esc(x.cl)}</b></td><td>${esc(cap1(x.loc))||'<span class="pill bad">sin dirección</span>'}</td><td class="num">${x.d!=null?n0(x.d):'—'}</td><td class="num">${m3f(x.m3)}</td><td class="num">${mon(x.val)}</td><td class="num"><span class="pill ${sem(x.dmax)}">${x.dmax}</span></td><td style="white-space:normal">${j?`Sumar al <b>Viaje ${j.o.v.n}</b> (a ${n0(j.d)} km)`:'Expreso o esperar'}</td><td style="white-space:nowrap">${j?`<button class="sort-btn" data-join="${esc(x.ck)}|${esc(j.o.g)}" type="button">➕</button> `:''}<button class="sort-btn" data-open="${esc(x.cl+'|'+x.su)}" type="button">Abrir</button></td></tr>`}).join('');
-  box.innerHTML=`<div class="metrics" style="padding:0 0 10px">${[['Semis que salen',`${okS.length} / ${S.length}`,`mín. ${min} m³ · máx. ${rule('amaxc')} clientes`],['Flete semis',D.tar?mon(totF):'—',totF&&totVok?(totF/totVok*100).toFixed(1)+'% del valorizado':'tarifa más barata'],['Chasis',`${V.length} vueltas`,`${nd} día${nd!==1?'s':''} · ${rule('anch')} chasis`],['Horas extras',hm(hx.reduce((s,h)=>s+Math.max(0,h-T.normal),0)),`jornada ${hm(T.normal)} + ${hm(T.extra)} máx.`],['No justifican semi',sueltos.length,m3f(sueltos.reduce((s,x)=>s+x.m3,0))+' m³']].map(([l,v,s])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value">${v}</div>${s?`<div class="metric-sub">${s}</div>`:''}</div>`).join('')}</div>
+  box.innerHTML=`<div class="metrics" style="padding:0 0 10px">${[['Semis que salen',`${okS.length} / ${S.length}`,`mín. ${min} m³ · máx. ${rule('amaxc')} clientes`],['Flete semis',D.tar?mon(totF):'—',totF&&totVok?(totF/totVok*100).toFixed(1)+'% del valorizado':'tarifa más barata'],['Chasis',`${V.length} vueltas`,`${nd} día${nd!==1?'s':''} · ${rule('anch')} chasis`],['Horas extras',hm(hx.reduce((s,h)=>s+Math.max(0,h-T.normal),0)),`jornada ${hm(T.normal)} · máx. ${hm(T.normal+T.extra)}`],['No justifican semi',sueltos.length,m3f(sueltos.reduce((s,x)=>s+x.m3,0))+' m³']].map(([l,v,s])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value">${v}</div>${s?`<div class="metric-sub">${s}</div>`:''}</div>`).join('')}</div>
     <div class="lcard"><div class="lhead" style="cursor:default"><div class="nm">🚛 Semis contratados</div></div><div class="det"><table class="atab"><thead><tr><th></th><th>Viaje</th><th>Clientes</th><th class="num">m³</th><th class="num">Valorizado</th><th>Flete</th><th class="num">%</th><th>Estado</th><th></th></tr></thead><tbody>${semRows||'<tr><td colspan="9" class="cm">Sin semis.</td></tr>'}</tbody></table></div></div>
-    ${chRows?`<div class="lcard"><div class="lhead" style="cursor:default"><div class="nm">🚚 Chasis propios · ${esc(zona().map(cap1).join(', '))}</div><div class="cm">Cada vuelta: carga ${rule('acar')} min + km×1,3 a ${rule('avel')} km/h + ${rule('ades')} min por cliente. Jornada ${hm(T.normal)}, extras solo si una vuelta sola no entra (máx. ${hm(T.extra)}). Fuera de Gran Mendoza ocupan el chasis todo el día.</div></div><div class="det"><table class="atab"><thead><tr><th></th><th>Día</th><th>Chasis</th><th>Vueltas</th><th class="num">Km</th><th class="num">Horas</th><th>Jornada</th><th class="num">Valorizado</th></tr></thead><tbody>${chRows}</tbody></table></div></div>`:''}
+    ${chRows?`<div class="lcard"><div class="lhead" style="cursor:default"><div class="nm">🚚 Chasis propios · ${esc(zona().map(cap1).join(', '))}</div><div class="cm">Cada vuelta: carga ${rule('acar')} min + km×1,3 a ${rule('avel')} km/h + ${rule('ades')} min por cliente. Regiones: Gran Mendoza, Secano, Este, Valle de Uco, Sur. Jornada ${hm(T.normal)}; extras solo si una vuelta sola no entra (máx. ${hm(T.normal+T.extra)} en total). Sur, San Juan y San Luis ocupan el chasis todo el día.</div></div><div class="det"><table class="atab"><thead><tr><th></th><th>Día</th><th>Chasis</th><th>Vueltas</th><th class="num">Km</th><th class="num">Horas</th><th>Jornada</th><th class="num">Valorizado</th></tr></thead><tbody>${chRows}</tbody></table></div></div>`:''}
     ${sueltRows?`<details class="lcard"><summary class="nm" style="padding:12px;cursor:pointer;font-weight:600">📦 No justifican semi (${sueltos.length}) · ${m3f(sueltos.reduce((s,x)=>s+x.m3,0))} m³ · ${mon(sueltos.reduce((s,x)=>s+x.val,0))} <span class="cm" style="font-weight:400">— sumar a un viaje cercano, expreso o esperar</span></summary><div class="det"><table class="atab"><thead><tr><th>Cliente</th><th>Localidad</th><th class="num">Km</th><th class="num">m³</th><th class="num">Valorizado</th><th class="num">Días</th><th>Sugerencia</th><th></th></tr></thead><tbody>${sueltRows}</tbody></table></div></details>`:''}<div style="height:80px"></div>`;
 }
 function gmapsUrl(su,stops){const o=su==='1'?'Mendoza, Argentina':'Buenos Aires, Argentina';const pl=s=>`${cap1(s.loc)}, ${cap1(s.prov)}, Argentina`;const ss=[...new Set(stops.filter(s=>s.ll).sort((a,b)=>a.d-b.d).map(pl))];
@@ -1544,7 +1593,7 @@ function groupSection(c){
 }
 function afterEditor(c){const el=document.getElementById('gmap');if(!el)return;const me=cinfo(c),g=groupOf(me.ck),all=aClients().filter(x=>x.su===c.su).map(cinfo),byK=Object.fromEntries(all.map(x=>[x.ck,x]));
   const members=g?GR[g].keys.map(k=>byK[k]).filter(Boolean):[me];const cands=[...document.querySelectorAll('[data-gc]')].map(i=>byK[i.dataset.gc]).filter(Boolean);drawGroupMap(el,c.su,me,members,cands)}
-[...RULES,'azona'].forEach(k=>$(k).addEventListener('input',()=>{const r={};RULES.forEach(x=>r[x]=+$(x).value);r.azona=$('azona').value;ls.set('tms_rules2',r);renderEditor()}));
+[...RULES,'azona'].forEach(k=>$(k).addEventListener('input',()=>{const r={};RULES.forEach(x=>r[x]=+$(x).value);r.azona=$('azona').value;ls.set('tms_rules3',r);renderEditor()}));
 $('aplan').onclick=()=>{ASEL=null;EDIT=null;renderArmar()};
 $('asug').onclick=e=>{const b=e.target,su=$('asuc').value;if(Object.values(GR).some(v=>v.su===su)&&b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Reemplaza los viajes armados · tocá de nuevo';setTimeout(()=>{b.dataset.c='';b.textContent='💡 Sugerir viajes'},3500);return}b.dataset.c='';b.textContent='💡 Sugerir viajes';suggestAll()};
 
