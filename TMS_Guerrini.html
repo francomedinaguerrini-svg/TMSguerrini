@@ -98,6 +98,7 @@ td select{min-height:32px;font-size:12px;padding:4px 22px 4px 6px;flex:none;max-
 .mbox h3{font-size:18px;margin-bottom:6px}.mbox p{color:var(--mut);font-size:13px;margin-bottom:14px}
 .mbox .upload-zone{margin-bottom:10px}
 #v-armar{max-width:none}.arm{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:10px;padding:10px}
+#v-inf .filters label select{flex:none}
 .atools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}.atools select,.atools input{flex:0 1 auto;min-height:34px;font-size:13px;padding:4px 26px 4px 8px}.atools input{padding:4px 8px;flex:1 1 160px}
 .clist{max-height:calc(100vh - 220px);overflow:auto;padding-right:2px}
 .citem{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:6px;cursor:pointer}
@@ -790,6 +791,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
   <button class="tab" data-v="viajes">🗺️ Viajes</button>
   <button class="tab" data-v="armar">🧾 Armar viaje</button>
   <button class="tab" data-v="conf">✅ Confirmados</button>
+  <button class="tab" data-v="inf">📊 Informe 48 hs</button>
   <button class="tab" data-v="imp">🚢 Importaciones</button>
   <button class="tab" data-v="stock">🔎 Consultar</button>
 </nav>
@@ -887,6 +889,17 @@ svg.leaflet-image-layer.leaflet-interactive path {
   <label class="count" style="display:flex;align-items:center;gap:6px;padding:0">Camión m³ <input type="number" id="ccap" min="1" value="90" style="width:90px"></label></div>
   <div class="metrics" id="cm"></div>
   <div class="list" id="clist2" style="padding-top:12px"></div>
+</section>
+<section class="view" id="v-inf">
+  <div class="filters">
+    <label class="count" style="display:flex;flex-direction:column;gap:2px;padding:0;flex:1 1 180px">Fecha de autorización<select id="ibase"></select></label>
+    <label class="count" style="display:flex;flex-direction:column;gap:2px;padding:0;flex:1 1 180px">Salidas al (control 48 hs)<select id="icmp"></select></label>
+    <label class="count" style="display:flex;flex-direction:column;gap:2px;padding:0;flex:1 1 180px">Facturación<select id="idias"><option value="0">Todas</option><option value="90">Con más de 90 días</option><option value="60">Con más de 60 días</option><option value="30">Con más de 30 días</option></select></label>
+    <button class="btn" id="ixls" type="button" style="align-self:flex-end;background:var(--grn)">📤 Excel para gerencia</button>
+  </div>
+  <div id="iAlert"></div>
+  <div class="metrics" id="im2"></div>
+  <div class="list" id="ilist2" style="padding-top:12px"></div>
 </section>
 <section class="view" id="v-imp">
   <div class="metrics" id="im"></div>
@@ -1238,7 +1251,23 @@ function scheduleChasis(vs,nch,normal,extra){
     best.h+=v.h;best.ids.push(v.id)}
   return slots.map(s=>({...s,extra:Math.max(0,s.h-normal),excede:s.h>normal+extra}));
 }
-if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={regionMza,optSemis,vueltaHoras,scheduleChasis,parseTarifario,priceGroup,planViajes,km,geoOf,suggestTrucks,routeKm,ORIG,envClients,estVol,parseWorkbook,parseBase,msgAttachments,calcPend,route,N,NK,dkey,fromKey,modo};
+
+// ---- informe 48 hs: autorizado (Entrega del día base) vs salidas (lo que bajó el pendiente al día de control) ----
+function snapOf(E){return{date:E.date,lines:E.lines.map(l=>[l.cl,l.su,String(l.fa),l.a,l.en,l.q,l.fl,l.vu,l.f])}}
+function informe48(base,cmp,opt={}){
+  const idx=new Map();for(const r of cmp.lines)idx.set(r[0]+'|'+r[1]+'|'+r[2]+'|'+r[3],(idx.get(r[0]+'|'+r[1]+'|'+r[2]+'|'+r[3])||0)+r[5]);
+  const ref=fromKey(base.date),C={};
+  for(const r of base.lines){const[cl,su,fa,a,en,q,fl,vu,f]=r;if(!(en>0))continue;
+    if(opt.dias){const fd=fromKey(f);if(!fd||!ref||(ref-fd)/864e5<=opt.dias)continue}
+    const k=cl+'|'+su+'|'+fa+'|'+a,qc=idx.has(k)?idx.get(k):0,sal=Math.min(en,Math.max(0,q-qc));
+    const col=N(fl)==='ORIGEN'?'FO':(su==='3'?'3':'1');
+    const x=C[cl]||(C[cl]={cl,'1':[0,0],'3':[0,0],'FO':[0,0]});x[col][0]+=en;x[col][1]+=sal}
+  const rows=Object.values(C).map(x=>({...x,a:x['1'][0]+x['3'][0]+x.FO[0],s:x['1'][1]+x['3'][1]+x.FO[1]}));
+  const tot={'1':[0,0],'3':[0,0],'FO':[0,0],a:0,s:0};rows.forEach(x=>{for(const k of['1','3','FO']){tot[k][0]+=x[k][0];tot[k][1]+=x[k][1]}tot.a+=x.a;tot.s+=x.s});
+  rows.sort((a,b)=>(a.s/a.a)-(b.s/b.a)||b.a-a.a);
+  return{rows,tot};
+}
+if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={snapOf,informe48,regionMza,optSemis,vueltaHoras,scheduleChasis,parseTarifario,priceGroup,planViajes,km,geoOf,suggestTrucks,routeKm,ORIG,envClients,estVol,parseWorkbook,parseBase,msgAttachments,calcPend,route,N,NK,dkey,fromKey,modo};
 
 </script>
 <script>
@@ -1272,11 +1301,11 @@ async function unlock(pw){const b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
   const comp=await crypto.subtle.decrypt({name:'AES-GCM',iv:b(EMB.i)},key,b(EMB.d));
   const txt=await new Response(new Blob([comp]).stream().pipeThrough(new DecompressionStream('deflate'))).text();return JSON.parse(txt)}
 
-async function init(){await DB.open();for(const[k]of KINDS)D[k]=await DB.get(k);D.cliEmb=await DB.get('cliEmb');recalc();askBase()}
+async function init(){await DB.open();for(const[k]of KINDS)D[k]=await DB.get(k);SNAPS=(await DB.get('snaps'))||[];if(D.env&&!SNAPS.some(s=>s.date===D.env.date))await saveSnap(D.env);D.cliEmb=await DB.get('cliEmb');recalc();askBase()}
 function askBase(){$('baseModal').classList.toggle('show',!!EMB&&!D.cliEmb&&!sessionSkip)}
 let sessionSkip=false;
 function recalc(){R=D.pend?calcPend(D,today()):null;if(R)R.clients.forEach(c=>c.addr=addrOf(c.cl));renderAll()}
-function renderAll(){renderCarga();renderPend();renderViajes();renderArmar();renderConf();renderImp();renderStock();header()}
+function renderAll(){renderInf();renderCarga();renderPend();renderViajes();renderArmar();renderConf();renderImp();renderStock();header()}
 function header(){const ds=['env','fp1','fp3','pend','sg'].map(k=>D[k]?.date).filter(Boolean);const h=$('hdate');
   if(!ds.length){h.textContent='Sin datos';h.className='tag';return}const d=ds.sort().pop();const old=d!==dkey(today());
   h.textContent=(old?'⚠️ ':'')+'Datos al '+fd(d);h.className='tag'+(old?' bad':'')}
@@ -1291,7 +1320,7 @@ async function handle(files,progEl){
         if(isBase)prog.textContent='Leyendo la base (Clientes + MAESTRO), puede tardar unos segundos…';await new Promise(r=>setTimeout(r,20));
         const wb=XLSX.read(p.data,isBase?{type:'array',sheets:['Clientes','MAESTRO'],dense:true}:{type:'array',dense:true});
         let r=parseWorkbook(XLSX,wb,p.name);if(r.kind==='base')r=parseBase(XLSX,wb);
-        r.file=p.name;r.at=Date.now();D[r.kind]=r;await DB.set(r.kind,r);ok++;
+        r.file=p.name;r.at=Date.now();D[r.kind]=r;await DB.set(r.kind,r);if(r.kind==='env')await saveSnap(r);ok++;
         toast('✓ '+KINDS.find(k=>k[0]===r.kind)[2]+(r.date?' al '+fd(r.date):''))}}
     catch(e){toast('⚠️ '+e.message);console.error(e)}}
   prog.textContent=ok?`${ok} archivo${ok>1?'s':''} cargado${ok>1?'s':''}.`:'';recalc();
@@ -1631,6 +1660,49 @@ $('clist2').addEventListener('click',e=>{const dl=e.target.closest('[data-del]')
   const d=e.target.closest('[data-dx]');if(d){planillaDia(d.dataset.dx);return}const ed=e.target.closest('[data-ed]');if(ed){ASEL=ed.dataset.ed;EDIT=null;document.querySelector('.tab[data-v=armar]').click();renderArmar()}});
 ['csuc'].forEach(id=>$(id).addEventListener('input',renderConf));
 $('ccap').value=ls.get('tms_cap',90);$('ccap').addEventListener('input',()=>{ls.set('tms_cap',+$('ccap').value||90);renderConf()});
+
+
+// ---- informe 48 hs ----
+let SNAPS=[],IOBS=ls.get('tms_obs48',{});
+async function loadSnaps(){SNAPS=(await DB.get('snaps'))||[];renderInf()}
+async function saveSnap(E){if(!E?.date)return;const s=snapOf(E);await DB.set('snap_'+s.date,s);SNAPS=((await DB.get('snaps'))||[]).filter(x=>x.date!==s.date).concat([{date:s.date,n:s.lines.length,at:Date.now()}]).sort((a,b)=>a.date.localeCompare(b.date));await DB.set('snaps',SNAPS)}
+let INF=null;
+async function renderInf(){
+  const el=$('ilist2'),bs=$('ibase'),cs=$('icmp');
+  if(SNAPS.length<2){$('im2').innerHTML='';el.innerHTML=`<p class="empty">El informe compara dos días de LstEnvios. Ya hay ${SNAPS.length} día${SNAPS.length===1?'':'s'} guardado${SNAPS.length===1?'':'s'}${SNAPS.length?' ('+SNAPS.map(s=>fd(s.date)).join(', ')+')':''}. Cargá el LstEnvios de cada día en Carga diaria y a las 48 hs ya podés generarlo.</p>`;bs.innerHTML='';cs.innerHTML='';$('iAlert').innerHTML='';INF=null;return}
+  const vb=bs.value,vc=cs.value;
+  bs.innerHTML=SNAPS.slice(0,-1).map(s=>`<option value="${s.date}">${fd(s.date)}</option>`).join('');if(vb&&SNAPS.some(s=>s.date===vb))bs.value=vb;else{const t=dkey(new Date(today().getTime()-2*864e5));const c2=SNAPS.slice(0,-1).filter(s=>s.date<=t);bs.value=(c2.pop()||SNAPS[0]).date}
+  const later=SNAPS.filter(s=>s.date>bs.value);cs.innerHTML=later.map(s=>`<option value="${s.date}">${fd(s.date)}</option>`).join('');
+  if(vc&&later.some(s=>s.date===vc))cs.value=vc;else{const tgt=fromKey(bs.value);tgt.setDate(tgt.getDate()+2);const k=dkey(tgt);cs.value=(later.find(s=>s.date>=k)||later[later.length-1]).date}
+  const base=await DB.get('snap_'+bs.value),cmp=await DB.get('snap_'+cs.value);if(!base||!cmp){el.innerHTML='<p class="empty">No encuentro los datos guardados de esas fechas.</p>';return}
+  const dias=+$('idias').value;INF={r:informe48(base,cmp,{dias}),base:bs.value,cmp:cs.value,dias};
+  const h=Math.round((fromKey(cs.value)-fromKey(bs.value))/36e5);
+  $('iAlert').innerHTML=h<48?`<div class="alert">Entre ${fd(bs.value)} y ${fd(cs.value)} hay ${h} hs: todavía no pasaron 48 hs.</div>`:'';
+  const T=INF.r.tot,p=(s,a)=>a?s/a:0,cls=v=>v>=0.8?'verde':v>=0.4?'ambar':'rojo';
+  $('im2').innerHTML=[['Cumplimiento en 48 hs',pct(p(T.s,T.a)),cls(p(T.s,T.a)),`${n0(T.s)} de ${n0(T.a)} u.`],['Suc 1',pct(p(T['1'][1],T['1'][0])),cls(p(T['1'][1],T['1'][0])),`${n0(T['1'][1])} de ${n0(T['1'][0])}`],['Suc 3',pct(p(T['3'][1],T['3'][0])),cls(p(T['3'][1],T['3'][0])),`${n0(T['3'][1])} de ${n0(T['3'][0])}`],['Flete Origen',pct(p(T.FO[1],T.FO[0])),cls(p(T.FO[1],T.FO[0])),`${n0(T.FO[1])} de ${n0(T.FO[0])}`],['Clientes',n0(INF.r.rows.length),'',`${INF.r.rows.filter(x=>x.s<x.a).length} sin completar`]].map(([l,v,c,s])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value ${c}">${v}</div><div class="metric-sub">${s}</div></div>`).join('');
+  const ok=IOBS[INF.base]||{};
+  const g=(x,k)=>x[k][0]?`<td class="num">${n0(x[k][0])}</td><td class="num">${x[k][1]?'−'+n0(x[k][1]):''}</td><td class="num"><span class="pill ${p(x[k][1],x[k][0])>=0.8?'ok':p(x[k][1],x[k][0])>=0.4?'warn':'bad'}">${pct(p(x[k][1],x[k][0]))}</span></td>`:'<td></td><td></td><td></td>';
+  el.innerHTML=`<div class="lcard"><div class="det"><table class="atab"><thead><tr><th></th><th colspan="3" style="text-align:center">1</th><th colspan="3" style="text-align:center">3</th><th colspan="3" style="text-align:center">Flete Origen</th><th class="num">Total autorizado</th><th class="num">Total salidas</th><th class="num">% 48 hs</th><th>Observación</th></tr>
+    <tr><th>Cliente</th>${'<th class="num">Aut.</th><th class="num">Sal.</th><th class="num">%</th>'.repeat(3)}<th></th><th></th><th></th><th></th></tr></thead><tbody>
+    <tr style="font-weight:700;background:var(--bg)"><td>Total general</td>${g(T,'1')}${g(T,'3')}${g(T,'FO')}<td class="num">${n0(T.a)}</td><td class="num">−${n0(T.s)}</td><td class="num">${pct(p(T.s,T.a))}</td><td></td></tr>
+    ${INF.r.rows.map(x=>`<tr><td><b>${esc(x.cl)}</b></td>${g(x,'1')}${g(x,'3')}${g(x,'FO')}<td class="num">${n0(x.a)}</td><td class="num">${x.s?'−'+n0(x.s):'0'}</td><td class="num"><b>${pct(p(x.s,x.a))}</b></td><td><input type="text" data-obs="${esc(x.cl)}" value="${esc(ok[x.cl]??(x.s>=x.a?'':'Justificar'))}" style="min-height:30px;font-size:13px;padding:2px 6px;width:220px"></td></tr>`).join('')}</tbody></table></div></div>
+    <p class="count" style="padding:8px 2px">Autorizado = Entrega del LstEnvios del ${fd(INF.base)}. Salidas = cuánto bajó el pendiente de cada factura y artículo al ${fd(INF.cmp)} (si la línea ya no está, se entregó completa). ${dias?`Solo facturas con más de ${dias} días al ${fd(INF.base)}.`:''}</p>`;
+}
+function excelInf(){if(!INF)return;const T=INF.r.tot,p=(s,a)=>a?s/a:0,dd=k=>fromKey(k).toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'numeric'});
+  const ok=IOBS[INF.base]||{};
+  const grp=x=>['1','3','FO'].flatMap(k=>x[k][0]?[x[k][0],x[k][1]?-x[k][1]:null,p(x[k][1],x[k][0])]:[null,null,null]);
+  const A=[['Informe Autorizaciones vs salidas'+(INF.dias?` Facturacion con mas de ${INF.dias} días`:'')],[],['Fecha Autorización: '+dd(INF.base)],['Salidas al: '+dd(INF.cmp)],[],
+    ['', '1','','', '3','','', 'Flete Origen','','', 'Total Autorizado.','Total Salidas.','Porcentaje Cumplimiento en 48Hs',''],
+    ['Total general',...grp(T),T.a,-T.s,p(T.s,T.a),'Observación'],
+    ...INF.r.rows.map(x=>[x.cl,...grp(x),x.a,x.s?-x.s:0,p(x.s,x.a),ok[x.cl]??(x.s>=x.a?'':'Justificar')])];
+  const ws=XLSX.utils.aoa_to_sheet(A);ws['!cols']=[{wch:42},...Array(9).fill({wch:8}),{wch:14},{wch:13},{wch:16},{wch:40}];
+  ws['!merges']=[{s:{r:5,c:1},e:{r:5,c:3}},{s:{r:5,c:4},e:{r:5,c:6}},{s:{r:5,c:7},e:{r:5,c:9}}];
+  for(let r=6;r<A.length;r++)for(const cI of[3,6,9,12]){const a=XLSX.utils.encode_cell({r,c:cI});if(ws[a]&&typeof ws[a].v==='number')ws[a].z='0%'}
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Informe 48hs');const name='Informe_48hs_'+INF.base+'_al_'+INF.cmp+(INF.dias?'_mas'+INF.dias+'d':'')+'.xlsx';
+  try{XLSX.writeFile(wb,name);toast('📤 Descargado '+name)}catch(e){toast('No se pudo descargar en esta vista. Abrilo desde GitHub.')}}
+['ibase','icmp','idias'].forEach(id=>$(id).addEventListener('change',renderInf));
+$('ixls').onclick=excelInf;
+$('ilist2').addEventListener('input',e=>{const k=e.target.dataset.obs;if(k==null||!INF)return;(IOBS[INF.base]=IOBS[INF.base]||{})[k]=e.target.value;ls.set('tms_obs48',IOBS)});
 
 // ---- importaciones ----
 let iopen=new Set();
