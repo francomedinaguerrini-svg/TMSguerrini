@@ -864,7 +864,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
           <label>Semi máx. m³<input type="number" id="acap" min="1" value="60" class="qty" style="width:100%"></label>
           <label>Semi mín. m³<input type="number" id="amin" min="0" value="50" class="qty" style="width:100%"></label>
           <label>Máx. clientes por semi<input type="number" id="amaxc" min="1" value="5" class="qty" style="width:100%"></label>
-          <label>Radio Mza y alrededores (km)<input type="number" id="arad" min="0" value="100" class="qty" style="width:100%"></label>
+          <label>Radio Gran Mendoza (km)<input type="number" id="arad" min="0" value="100" class="qty" style="width:100%"></label>
+          <label style="grid-column:1/-1">Provincias con chasis propios<input type="text" id="azona" value="MENDOZA, SAN JUAN, SAN LUIS" style="width:100%;min-height:30px;font-size:13px;padding:2px 6px"></label>
           <label>Chasis m³ por vuelta<input type="number" id="ach" min="1" value="20" class="qty" style="width:100%"></label>
           <label>Chasis propios<input type="number" id="anch" min="1" value="3" class="qty" style="width:100%"></label>
         </div></details>
@@ -1134,26 +1135,41 @@ function priceGroup(T,su,stops){
 // plan: chasis propios para Mendoza y alrededores, semis contratados para el resto
 function planViajes(cl,su,opt){
   const o=ORIG[su].ll,P=cl.filter(c=>c.ll&&c.m3>0).map(c=>({...c,d:km(o,c.ll)}));
-  const local=su==='1'?P.filter(c=>c.d<=opt.radio):[],far=P.filter(c=>!local.includes(c));
-  // chasis: vueltas de hasta opt.chasisM3, barrido por ángulo desde el depósito
+  const zone=new Set((opt.zona||[]).map(N));
+  // zona chasis (Mendoza, San Juan, San Luis): por área; si un cliente o un área llega al mínimo de semi, va en semi
+  const inZone=c=>su==='1'&&zone.has(N(c.prov));
+  const area=c=>N(c.prov)==='MENDOZA'&&c.d<=opt.radio?'MZA':N(c.prov)+(N(c.prov)==='MENDOZA'?' (LEJOS)':'');
+  const local=P.filter(inZone),far=P.filter(c=>!inZone(c));
+  const A={};for(const c of local)(A[area(c)]=A[area(c)]||[]).push(c);
   const ang=c=>Math.atan2(c.ll[0]-o[0],(c.ll[1]-o[1])*Math.cos(o[0]*Math.PI/180));
-  const vueltas=[];let cur=null;
-  for(const c of [...local].sort((a,b)=>ang(a)-ang(b)||a.d-b.d)){
-    if(c.m3>opt.chasisM3){vueltas.push({keys:[c.key],m3:c.m3,big:true});continue}
-    if(!cur||cur.m3+c.m3>opt.chasisM3){cur={keys:[],m3:0};vueltas.push(cur)}cur.keys.push(c.key);cur.m3+=c.m3}
-  // semis: hasta opt.max m³ y opt.maxCli clientes
-  const trucks=[],left=new Set();for(const c of far){if(c.m3>=opt.max*0.9)trucks.push({stops:[c],m3:c.m3});else left.add(c)}
-  while(left.size){let seed=null;for(const c of left)if(!seed||c.d>seed.d)seed=c;left.delete(seed);const T={stops:[seed],m3:seed.m3};const lim=Math.max(110,seed.d*0.35);
-    for(;;){if(T.stops.length>=opt.maxCli)break;let best=null,bc=1e9;for(const c of left){if(T.m3+c.m3>opt.max)continue;if(seed.d>300&&c.d<seed.d*0.25)continue;const near=Math.min(...T.stops.map(s=>km(s.ll,c.ll)));const cost=near+0.15*Math.abs(c.d-seed.d);if(near<=lim&&cost<bc){bc=cost;best=c}}
-      if(!best)break;T.stops.push(best);T.m3+=best.m3;left.delete(best)}
-    trucks.push(T)}
-  for(let ch=true;ch;){ch=false;trucks.sort((a,b)=>a.m3-b.m3);
-    for(const t of trucks){if(t.m3>=opt.min)continue;let best=null,bd=1e9;const far1=Math.max(...t.stops.map(s=>s.d));
-      for(const u of trucks){if(u===t||u.m3+t.m3>opt.max||u.stops.length+t.stops.length>opt.maxCli)continue;const uf=Math.max(...u.stops.map(s=>s.d));if(Math.max(uf,far1)>300&&Math.min(uf,far1)<Math.max(uf,far1)*0.25)continue;
-        const d=Math.min(...t.stops.flatMap(s=>u.stops.map(x=>km(s.ll,x.ll))));if(d<bd){bd=d;best=u}}
-      if(best&&bd<=Math.max(150,far1*0.35)){best.stops.push(...t.stops);best.m3+=t.m3;trucks.splice(trucks.indexOf(t),1);ch=true;break}}}
-  trucks.sort((a,b)=>Math.max(...b.stops.map(s=>s.d))-Math.max(...a.stops.map(s=>s.d)));
-  return{semis:trucks.map(t=>t.stops.map(s=>s.key)),vueltas:vueltas.map(v=>v.keys)};
+  const vueltas=[],semiExtra=[];
+  for(const[ak,cs]of Object.entries(A)){
+    const tot=cs.reduce((s,c)=>s+c.m3,0);
+    let rest=cs;
+    if(ak==='MZA'){const big=cs.filter(c=>c.m3>=opt.min);big.forEach(c=>semiExtra.push([c]));rest=cs.filter(c=>!big.includes(c))}
+    else if(tot>=opt.min){semiExtra.push(...semis(cs));rest=[]}
+    if(ak==='MZA'){let cur=null;
+      for(const c of [...rest].sort((a,b)=>ang(a)-ang(b)||a.d-b.d)){
+        if(c.m3>opt.chasisM3){vueltas.push({keys:[c.key],m3:c.m3,area:ak});continue}
+        if(!cur||cur.m3+c.m3>opt.chasisM3){cur={keys:[],m3:0,area:ak};vueltas.push(cur)}cur.keys.push(c.key);cur.m3+=c.m3}}
+    else{const bins=[];for(const c of [...rest].sort((a,b)=>b.m3-a.m3)){let b=bins.find(x=>x.m3+c.m3<=opt.chasisM3);if(!b){b={keys:[],m3:0,area:ak};bins.push(b)}b.keys.push(c.key);b.m3+=c.m3}vueltas.push(...bins)}
+  }
+  function semis(list){
+    const trucks=[],left=new Set();for(const c of list){if(c.m3>=opt.max*0.9)trucks.push({stops:[c],m3:c.m3});else left.add(c)}
+    while(left.size){let seed=null;for(const c of left)if(!seed||c.d>seed.d)seed=c;left.delete(seed);const T={stops:[seed],m3:seed.m3};const lim=Math.max(110,seed.d*0.35);
+      for(;;){if(T.stops.length>=opt.maxCli)break;let best=null,bc=1e9;for(const c of left){if(T.m3+c.m3>opt.max)continue;if(seed.d>300&&c.d<seed.d*0.25)continue;const near=Math.min(...T.stops.map(s=>km(s.ll,c.ll)));const cost=near+0.15*Math.abs(c.d-seed.d);if(near<=lim&&cost<bc){bc=cost;best=c}}
+        if(!best)break;T.stops.push(best);T.m3+=best.m3;left.delete(best)}
+      trucks.push(T)}
+    for(let ch=true;ch;){ch=false;trucks.sort((a,b)=>a.m3-b.m3);
+      for(const t of trucks){if(t.m3>=opt.min)continue;let best=null,bd=1e9;const far1=Math.max(...t.stops.map(s=>s.d));
+        for(const u of trucks){if(u===t||u.m3+t.m3>opt.max||u.stops.length+t.stops.length>opt.maxCli)continue;const uf=Math.max(...u.stops.map(s=>s.d));if(Math.max(uf,far1)>300&&Math.min(uf,far1)<Math.max(uf,far1)*0.25)continue;
+          const d=Math.min(...t.stops.flatMap(s=>u.stops.map(x=>km(s.ll,x.ll))));if(d<bd){bd=d;best=u}}
+        if(best&&bd<=Math.max(150,far1*0.35)){best.stops.push(...t.stops);best.m3+=t.m3;trucks.splice(trucks.indexOf(t),1);ch=true;break}}}
+    return trucks.map(t=>t.stops);
+  }
+  const all=[...semis(far),...semiExtra];
+  all.sort((a,b)=>Math.max(...b.map(s=>s.d))-Math.max(...a.map(s=>s.d)));
+  return{semis:all.map(st=>st.map(s=>s.key)),vueltas:vueltas.map(v=>({keys:v.keys,area:v.area}))};
 }
 if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={parseTarifario,priceGroup,planViajes,km,geoOf,suggestTrucks,routeKm,ORIG,envClients,estVol,parseWorkbook,parseBase,msgAttachments,calcPend,route,N,NK,dkey,fromKey,modo};
 
@@ -1420,26 +1436,27 @@ function cinfo(c){const ck=ckey(c.cl,c.su),t=viajeTot(c);const L=c.ls[0];let a=n
   return{ck,c,cl:c.cl,su:c.su,m3:t.m3,val:t.val,u:t.u,ll:g?.ll,loc:g?.loc||'',prov:g?.prov||'',d:g?km(ORIG[c.su].ll,g.ll):null,key:ck}}
 function nextGid(){let n=1;const used=new Set(Object.values(GR).map(v=>v.n));while(used.has(n))n++;return n}
 const RULES=['acap','amin','amaxc','arad','ach','anch'],RDEF={acap:60,amin:50,amaxc:5,arad:100,ach:20,anch:3};
-{const r=ls.get('tms_rules',{});RULES.forEach(k=>{$(k).value=r[k]??RDEF[k]})}
+{const r=ls.get('tms_rules',{});RULES.forEach(k=>{$(k).value=r[k]??RDEF[k]});$('azona').value=r.azona||'MENDOZA, SAN JUAN, SAN LUIS'}
+const zona=()=>$('azona').value.split(/[,;]/).map(s=>s.trim()).filter(Boolean);
 const rule=k=>Math.max(k==='amin'||k==='arad'?0:1,+$(k).value||RDEF[k]);
 function suggestAll(){const su=$('asuc').value,fl=$('afl').value;
   for(const[g,v]of Object.entries(GR))if(v.su===su)delete GR[g];
   const I=aClients().filter(c=>c.su===su&&(!fl||c.fl===fl)&&c.fl!=='Destino Retira').map(cinfo).filter(x=>x.u>0&&x.ll);
-  const P=planViajes(I,su,{radio:rule('arad'),chasisM3:rule('ach'),max:rule('acap'),min:rule('amin'),maxCli:rule('amaxc')});
+  const P=planViajes(I,su,{radio:rule('arad'),chasisM3:rule('ach'),max:rule('acap'),min:rule('amin'),maxCli:rule('amaxc'),zona:zona()});
   const nch=rule('anch');let t=Date.now();
   P.semis.forEach(keys=>{const n=nextGid();GR['g'+(t++)]={n,su,keys,tipo:'semi'}});
-  P.vueltas.forEach((keys,i)=>{const n=nextGid();GR['g'+(t++)]={n,su,keys,tipo:'chasis',chasis:(i%nch)+1,vuelta:Math.floor(i/nch)+1}});
+  P.vueltas.forEach((v,i)=>{const n=nextGid();GR['g'+(t++)]={n,su,keys:v.keys,area:v.area,tipo:'chasis',chasis:(i%nch)+1,vuelta:Math.floor(i/nch)+1}});
   saveGR();ASEL=null;EDIT=null;renderArmar();renderConf();toast(`💡 ${P.semis.length} semis + ${P.vueltas.length} vueltas de chasis`)}
 function posibleExtraM3(c){let m=0;for(const l of c.ls){const x=Math.max(0,l.pos-planQ(l));m+=x*lvol(l)}return m}
 function renderPlan(box){
   const su=$('asuc').value,G=Object.entries(GR).filter(([g,v])=>v.su===su);
   if(!G.length){box.innerHTML='<p class="empty">Tocá <b>💡 Sugerir viajes</b> para armar el plan, o elegí un cliente de la lista.</p>';return}
   const all=aClients().filter(x=>x.su===su).map(cinfo),byK=Object.fromEntries(all.map(x=>[x.ck,x])),byC=Object.fromEntries(aClients().filter(x=>x.su===su).map(c=>[ckey(c.cl,c.su),c]));
-  const gm3=v=>v.keys.map(k=>byK[k]).filter(Boolean).reduce((s,x)=>s+x.m3,0);const semis=G.filter(([g,v])=>v.tipo!=='chasis').sort((a,b)=>(gm3(b[1])>=rule('amin'))-(gm3(a[1])>=rule('amin'))||gm3(b[1])-gm3(a[1])),ch=G.filter(([g,v])=>v.tipo==='chasis');let totF=0,totV=0,totM=0,totVok=0;
-  const sc=semis.map(([g,v])=>{const st=v.keys.map(k=>byK[k]).filter(Boolean);const m3=st.reduce((s,x)=>s+x.m3,0),val=st.reduce((s,x)=>s+x.val,0);const pr=priceGroup(D.tar,su,st.filter(x=>x.ll));const f=pr?.best?.total||0;if(m3>=rule('amin')){totF+=f;totVok+=val}totV+=val;totM+=m3;
-    const extra=st.reduce((s,x)=>s+(byC[x.ck]?posibleExtraM3(byC[x.ck]):0),0),min=rule('amin'),cap=rule('acap'),ok=m3>=min,url=gmapsUrl(su,st);
+  const gm3=v=>v.keys.map(k=>byK[k]).filter(Boolean).reduce((s,x)=>s+x.m3,0)+0.05;const semis=G.filter(([g,v])=>v.tipo!=='chasis').sort((a,b)=>(gm3(b[1])>=rule('amin'))-(gm3(a[1])>=rule('amin'))||gm3(b[1])-gm3(a[1])),ch=G.filter(([g,v])=>v.tipo==='chasis');let totF=0,totV=0,totM=0,totVok=0;
+  const sc=semis.map(([g,v])=>{const st=v.keys.map(k=>byK[k]).filter(Boolean);const m3=st.reduce((s,x)=>s+x.m3,0),val=st.reduce((s,x)=>s+x.val,0);const pr=priceGroup(D.tar,su,st.filter(x=>x.ll));const f=pr?.best?.total||0;if(m3+0.05>=rule('amin')){totF+=f;totVok+=val}totV+=val;totM+=m3;
+    const extra=st.reduce((s,x)=>s+(byC[x.ck]?posibleExtraM3(byC[x.ck]):0),0),min=rule('amin'),cap=rule('acap'),ok=m3+0.05>=min,url=gmapsUrl(su,st);
     return`<div class="lcard" style="border-left:6px solid ${ok?'var(--grn)':'var(--amb)'}"><div class="lhead" style="cursor:default"><div><div class="nm"><span class="pill gbadge">🚛 Viaje ${v.n}</span> Semi · ${st.length} cliente${st.length>1?'s':''} · ${esc([...new Set(st.map(x=>cap1(x.loc)))].join(' → '))}</div>
-      <div class="sub">${ok?`<span class="pill ok">Sale: ${m3f(m3)} m³</span>`:`<span class="pill warn">No llega a ${min} m³: faltan ${m3f(min-m3)} m³</span>${extra>0?`<span>con la posible de estos clientes se pueden sumar ${m3f(extra)} m³${m3+extra>=min?' ✔ alcanza':''}</span>`:''}`}</div>
+      <div class="sub">${st.length>rule('amaxc')?`<span class="pill bad">${st.length} clientes: supera el máximo de ${rule('amaxc')}</span>`:''}${ok?`<span class="pill ok">Sale: ${m3f(m3)} m³</span>`:`<span class="pill warn">No llega a ${min} m³: faltan ${m3f(min-m3)} m³</span>${extra>0?`<span>con la posible de estos clientes se pueden sumar ${m3f(extra)} m³${m3+extra>=min?' ✔ alcanza':''}</span>`:''}`}</div>
       <div class="bar" style="height:10px;position:relative"><i style="width:${Math.min(100,m3/cap*100)}%;background:${ok?'var(--grn)':'#ff9f0a'}"></i><b style="position:absolute;left:${min/cap*100}%;top:-2px;bottom:-2px;width:2px;background:var(--ink)" title="mínimo ${min} m³"></b></div></div>
       <div class="nums"><div><div class="l">m³</div><div class="v">${m3f(m3)}</div></div><div><div class="l">Valorizado</div><div class="v">${mon(val)}</div></div><div><div class="l">Flete</div><div class="v">${f?mon(f):'—'}</div></div><div><div class="l">% flete</div><div class="v">${f&&val?(f/val*100).toFixed(1)+'%':'—'}</div></div></div></div>
       <div class="det"><table class="atab"><thead><tr><th>#</th><th>Cliente</th><th>Localidad</th><th class="num">Km</th><th class="num">m³</th><th class="num">Valorizado</th><th>Estado</th><th></th></tr></thead><tbody>${st.sort((a,b)=>(a.d??0)-(b.d??0)).map((x,i)=>`<tr><td>${i+1}</td><td><b>${esc(x.cl)}</b></td><td>${esc(cap1(x.loc))}</td><td class="num">${x.d!=null?n0(x.d):'—'}</td><td class="num">${m3f(x.m3)}</td><td class="num">${mon(x.val)}</td><td><span class="pill ${VJ[x.ck]?'ok':''}">${VJ[x.ck]?'Confirmado':'Sin confirmar'}</span></td><td><button class="sort-btn" data-open="${esc(x.cl+'|'+x.su)}" type="button">Abrir</button></td></tr>`).join('')}</tbody></table>
@@ -1447,11 +1464,11 @@ function renderPlan(box){
       ${url?` · <a href="${esc(url)}" target="_blank" rel="noopener">🗺️ Ruta en Google Maps</a>`:''}</div></div></div>`}).join('');
   const chs={};ch.forEach(([g,v])=>{(chs[v.chasis||1]=chs[v.chasis||1]||[]).push(v)});
   const cc=Object.keys(chs).sort().map(n=>{const vs=chs[n].sort((a,b)=>(a.vuelta||0)-(b.vuelta||0));return`<div class="lcard"><div class="lhead" style="cursor:default"><div><div class="nm">🚚 Chasis ${n} · ${vs.length} vuelta${vs.length>1?'s':''}</div></div></div><div class="det"><table class="atab"><thead><tr><th>Vuelta</th><th>Clientes</th><th class="num">m³</th><th class="num">Valorizado</th></tr></thead><tbody>
-    ${vs.map(v=>{const st=v.keys.map(k=>byK[k]).filter(Boolean);const m3=st.reduce((s,x)=>s+x.m3,0);totM+=m3;totV+=st.reduce((s,x)=>s+x.val,0);return`<tr><td><span class="pill gbadge">Viaje ${v.n}</span> ${v.vuelta||1}ª</td><td style="white-space:normal">${st.map(x=>`<a href="#" data-open="${esc(x.cl+'|'+x.su)}">${esc(x.cl)}</a> <span class="cm">(${esc(cap1(x.loc))})</span>`).join(', ')}</td><td class="num">${m3f(m3)}${m3>rule('ach')?' <span class="pill warn">excede</span>':''}</td><td class="num">${mon(st.reduce((s,x)=>s+x.val,0))}</td></tr>`}).join('')}</tbody></table></div></div>`}).join('');
-  const nok=semis.filter(([g,v])=>v.keys.map(k=>byK[k]).filter(Boolean).reduce((s,x)=>s+x.m3,0)>=rule('amin')).length;
+    ${vs.map(v=>{const st=v.keys.map(k=>byK[k]).filter(Boolean);const m3=st.reduce((s,x)=>s+x.m3,0);totM+=m3;totV+=st.reduce((s,x)=>s+x.val,0);return`<tr><td><span class="pill gbadge">Viaje ${v.n}</span> ${v.vuelta||1}ª<div class="cm">${esc(cap1(v.area||''))}</div></td><td style="white-space:normal">${st.map(x=>`<a href="#" data-open="${esc(x.cl+'|'+x.su)}">${esc(x.cl)}</a> <span class="cm">(${esc(cap1(x.loc))})</span>`).join(', ')}</td><td class="num">${m3f(m3)}${m3>rule('ach')?' <span class="pill warn">excede</span>':''}</td><td class="num">${mon(st.reduce((s,x)=>s+x.val,0))}</td></tr>`}).join('')}</tbody></table></div></div>`}).join('');
+  const nok=semis.filter(([g,v])=>gm3(v)>=rule('amin')).length;
   box.innerHTML=`<div class="metrics" style="padding:0 0 10px">${[['Semis',`${semis.length}`,`${nok} llegan a ${rule('amin')} m³`],['Vueltas de chasis',ch.length,`${rule('anch')} chasis · ${rule('ach')} m³ c/u`],['Volumen',m3f(totM)+' m³',''],['Valorizado',mon(totV),''],['Flete de los semis que salen',D.tar?mon(totF):'—',D.tar?'tarifa más barata':'falta el tarifario'],['% flete',totF&&totVok?(totF/totVok*100).toFixed(1)+'%':'—','sobre lo valorizado de esos semis']].map(([l,v,s])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value">${v}</div>${s?`<div class="metric-sub">${s}</div>`:''}</div>`).join('')}</div>
     <h2 style="padding:4px 0 8px">Semis contratados (máx. ${rule('acap')} m³ · mín. ${rule('amin')} m³ · hasta ${rule('amaxc')} clientes)</h2>${sc||'<p class="count">Sin semis.</p>'}
-    ${cc?`<h2 style="padding:12px 0 8px">Mendoza y alrededores · chasis propios</h2>${cc}`:''}<div style="height:80px"></div>`;
+    ${cc?`<h2 style="padding:12px 0 8px">${esc(zona().map(cap1).join(', '))} · chasis propios (${rule('ach')} m³ por vuelta)</h2>${cc}`:''}<div style="height:80px"></div>`;
 }
 function gmapsUrl(su,stops){const o=su==='1'?'Mendoza, Argentina':'Buenos Aires, Argentina';const pl=s=>`${cap1(s.loc)}, ${cap1(s.prov)}, Argentina`;const ss=[...new Set(stops.filter(s=>s.ll).sort((a,b)=>a.d-b.d).map(pl))];
   if(!ss.length)return'';const dest=ss[ss.length-1],wp=ss.slice(0,-1).slice(0,9);return'https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+encodeURIComponent(o)+'&destination='+encodeURIComponent(dest)+(wp.length?'&waypoints='+encodeURIComponent(wp.join('|')):'')}
@@ -1488,7 +1505,7 @@ function groupSection(c){
 }
 function afterEditor(c){const el=document.getElementById('gmap');if(!el)return;const me=cinfo(c),g=groupOf(me.ck),all=aClients().filter(x=>x.su===c.su).map(cinfo),byK=Object.fromEntries(all.map(x=>[x.ck,x]));
   const members=g?GR[g].keys.map(k=>byK[k]).filter(Boolean):[me];const cands=[...document.querySelectorAll('[data-gc]')].map(i=>byK[i.dataset.gc]).filter(Boolean);drawGroupMap(el,c.su,me,members,cands)}
-RULES.forEach(k=>$(k).addEventListener('input',()=>{const r={};RULES.forEach(x=>r[x]=+$(x).value);ls.set('tms_rules',r);renderEditor()}));
+[...RULES,'azona'].forEach(k=>$(k).addEventListener('input',()=>{const r={};RULES.forEach(x=>r[x]=+$(x).value);r.azona=$('azona').value;ls.set('tms_rules',r);renderEditor()}));
 $('aplan').onclick=()=>{ASEL=null;EDIT=null;renderArmar()};
 $('asug').onclick=e=>{const b=e.target,su=$('asuc').value;if(Object.values(GR).some(v=>v.su===su)&&b.dataset.c!=='1'){b.dataset.c='1';b.textContent='Reemplaza los viajes armados · tocá de nuevo';setTimeout(()=>{b.dataset.c='';b.textContent='💡 Sugerir viajes'},3500);return}b.dataset.c='';b.textContent='💡 Sugerir viajes';suggestAll()};
 
