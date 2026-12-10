@@ -97,6 +97,18 @@ td select{min-height:32px;font-size:12px;padding:4px 22px 4px 6px;flex:none;max-
 .mbox{background:var(--card);border-radius:16px;max-width:480px;width:100%;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .mbox h3{font-size:18px;margin-bottom:6px}.mbox p{color:var(--mut);font-size:13px;margin-bottom:14px}
 .mbox .upload-zone{margin-bottom:10px}
+.arm{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:12px;padding:12px}
+.clist{max-height:calc(100vh - 220px);overflow:auto;padding-right:2px}
+.citem{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:6px;cursor:pointer}
+.citem.sel{border-color:var(--blue);box-shadow:0 0 0 2px rgba(0,113,227,.2)}
+.citem .nm{font-weight:600;font-size:13px}.citem .sub{font-size:11px;color:var(--mut);margin-top:3px;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.sumbar{position:sticky;top:86px;z-index:20;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-bottom:10px;box-shadow:0 4px 14px rgba(0,0,0,.06)}
+.sumbar .l{font-size:11px;color:var(--mut)}.sumbar .v{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sumbar input[type=date]{padding:6px 8px;border:1px solid #d2d2d7;border-radius:8px;font-size:14px;background:var(--card);color:var(--ink);font-family:inherit;min-height:36px}
+.qty{width:72px;min-height:34px!important;padding:4px 6px!important;text-align:right;font-size:15px!important}
+.qty.chg{border-color:var(--amb)!important;background:var(--ambbg)}.qty.over{border-color:var(--red)!important;background:var(--redbg)}
+tr.add td{background:var(--grnbg)}tr.sinsaldo td{opacity:.55}
+@media(max-width:860px){.arm{grid-template-columns:1fr}.clist{max-height:none}.sumbar{top:86px}}
 </style>
 </head>
 <body>
@@ -105,6 +117,7 @@ td select{min-height:32px;font-size:12px;padding:4px 22px 4px 6px;flex:none;max-
   <button class="tab active" data-v="carga">📥 Carga diaria</button>
   <button class="tab" data-v="pend">📋 Pendiente</button>
   <button class="tab" data-v="viajes">🗺️ Viajes</button>
+  <button class="tab" data-v="armar">🧾 Armar viaje</button>
   <button class="tab" data-v="imp">🚢 Importaciones</button>
   <button class="tab" data-v="stock">🔎 Consultar</button>
 </nav>
@@ -164,6 +177,21 @@ td select{min-height:32px;font-size:12px;padding:4px 22px 4px 6px;flex:none;max-
   <div class="list" id="vlist"></div><datalist id="loclist"></datalist>
 </section>
 
+<section class="view" id="v-armar">
+  <div class="arm">
+    <div>
+      <div class="filters" style="padding:0 0 8px">
+        <input type="search" id="aq" placeholder="Buscar cliente o localidad">
+        <select id="asuc"><option value="1">Suc 1 · Mendoza</option><option value="3">Suc 3 · Bs. As.</option></select>
+        <select id="afl"><option value="">Todo flete</option><option>Origen</option><option>Destino Transp.</option><option>Destino Retira</option></select>
+        <select id="aver"><option value="asig">Con asignación del sistema</option><option value="todos">Todos los clientes con saldo</option><option value="conf">Solo confirmados</option></select>
+      </div>
+      <div class="metrics" id="am" style="padding:0 0 8px;grid-template-columns:repeat(2,minmax(0,1fr))"></div>
+      <div class="clist" id="alist"></div>
+    </div>
+    <div id="aed"><p class="empty">Elegí un cliente de la lista.</p></div>
+  </div>
+</section>
 <section class="view" id="v-imp">
   <div class="metrics" id="im"></div>
   <div class="filters">
@@ -390,7 +418,7 @@ async function init(){await DB.open();for(const[k]of KINDS)D[k]=await DB.get(k);
 function askBase(){$('baseModal').classList.toggle('show',!!EMB&&!D.cliEmb&&!sessionSkip)}
 let sessionSkip=false;
 function recalc(){R=D.pend?calcPend(D,today()):null;if(R)R.clients.forEach(c=>c.addr=addrOf(c.cl));renderAll()}
-function renderAll(){renderCarga();renderPend();renderViajes();renderImp();renderStock();header()}
+function renderAll(){renderCarga();renderPend();renderViajes();renderArmar();renderImp();renderStock();header()}
 function header(){const ds=['env','fp1','fp3','pend','sg'].map(k=>D[k]?.date).filter(Boolean);const h=$('hdate');
   if(!ds.length){h.textContent='Sin datos';h.className='tag';return}const d=ds.sort().pop();const old=d!==dkey(today());
   h.textContent=(old?'⚠️ ':'')+'Datos al '+fd(d);h.className='tag'+(old?' bad':'')}
@@ -458,7 +486,7 @@ function renderViajes(){
   const el=$('vlist');if(!D.env&&!R){$('vm').innerHTML='';el.innerHTML='<p class="empty">Cargá LstEnvios en <b>Carga diaria</b>.</p>';$('vAlert').innerHTML='';VB=null;drawMap();return}
   const su=$('vsuc').value,bs=$('vbase').value,mo=$('vmo').value,cap=Math.max(1,+$('vcap').value||90);
   let cl;
-  if(D.env){cl=envClients(D.env,bs,addrOf,today())}
+  if(D.env){cl=envClients(bs==='en'?{...D.env,lines:D.env.lines.map(l=>({...l,en:planQ(l)}))}:D.env,bs,addrOf,today())}
   else{cl=R.clients.map(c=>({...c,fl:c.mo==='Propio'?'Origen':c.mo==='Expreso'?'Destino Transp.':'Destino Retira',u:bs==='q'?c.q:c.pos,val:bs==='q'?c.va:c.vp,m3:bs==='q'?c.m3:c.m3p,ls:c.ls.map(l=>({...l,u:bs==='q'?l.q:l.pos}))}))}
   cl=cl.filter(c=>c.su===su&&(!mo||c.fl===mo));
   $('vAlert').innerHTML=(D.env?'':'<div class="alert">Sin LstEnvios: armo los viajes desde el pendiente. Cargá LstEnvios para usar las direcciones, el flete y la entrega del sistema.</div>')+(D.cliEmb||!EMB?'':'<div class="alert">Las direcciones de respaldo están bloqueadas. Poné la clave en Carga diaria.</div>');
@@ -492,6 +520,99 @@ function drawMap(){
   s.innerHTML=g;
 }
 const ro=new ResizeObserver(()=>drawMap());ro.observe($('vmap'));
+
+
+// ---- armar viaje ----
+let VJ=ls.get('tms_viajes',{}),ASEL=null,EDIT=null,alimit=80;
+const lk=l=>l.fa+'|'+l.a;
+const ckey=(c,s)=>(D.env?.lines[0]?.via||'')+'|'+c+'|'+s;
+const lvol=l=>{let v=l.vol;if(!(v>0)||(l.ev&&v>3*l.ev))v=l.ev;return v||0};
+function planQ(l){const v=VJ[ckey(l.cl,l.su)];if(EDIT&&EDIT.ck===ckey(l.cl,l.su))return EDIT.q[lk(l)]??0;return v?(v.q[lk(l)]??0):l.en}
+// Sal. CC / Sal. BA ya vienen netos de la Entrega del sistema: solo descuento los cambios hechos en viajes confirmados
+function planSums(){const S={};for(const l of D.env.lines){const k=l.a+'|'+l.su;S[k]=(S[k]||0)+planQ(l)-l.en}return S}
+const stk=l=>l.su==='1'?l.s1:l.s3;
+function vend(l){const p=D.pend?.lines.find(x=>String(x.fa)===String(l.fa)&&x.a===l.a);return p?.ve||''}
+function aClients(){if(!D.env)return[];const C={};for(const l of D.env.lines){const k=l.cl+'|'+l.su;const c=C[k]||(C[k]={cl:l.cl,su:l.su,fl:l.fl,loc:l.loc,pv:l.pv,ca:l.ca,ls:[],u:0,va:0});c.ls.push(l);c.u+=l.en;c.va+=l.va}
+  return Object.values(C)}
+function renderArmar(){
+  const el=$('alist');if(!D.env){$('am').innerHTML='';el.innerHTML='<p class="empty">Cargá LstEnvios en <b>Carga diaria</b>.</p>';$('aed').innerHTML='';return}
+  const q=N($('aq').value),su=$('asuc').value,fl=$('afl').value,ver=$('aver').value,S=planSums();
+  let C=aClients().filter(c=>c.su===su&&(!fl||c.fl===fl)&&(!q||N(c.cl+' '+c.loc+' '+c.pv).includes(q)));
+  const st=c=>{const v=VJ[ckey(c.cl,c.su)];return v?(v.mod?'Modificado':'Confirmado'):'Sin confirmar'};
+  const all=C.filter(c=>c.u>0),conf=all.filter(c=>VJ[ckey(c.cl,c.su)]);
+  $('am').innerHTML=`<div class="metric"><div class="metric-label">Confirmados</div><div class="metric-value">${conf.length} / ${all.length}</div></div><div class="metric"><div class="metric-label">Valorizado confirmado</div><div class="metric-value">${mon(conf.reduce((s,c)=>s+viajeTot(c).val,0))}</div></div>`;
+  if(ver==='asig')C=C.filter(c=>c.u>0);else if(ver==='conf')C=C.filter(c=>VJ[ckey(c.cl,c.su)]);else C=C.filter(c=>c.u>0||c.ls.some(l=>Math.min(l.q,l.en+stk(l)-((S[l.a+'|'+l.su]||0)-(planQ(l)-l.en)))>0));
+  C.sort((a,b)=>b.va-a.va);
+  el.innerHTML=C.slice(0,alimit).map(c=>{const s=st(c),k=c.cl+'|'+c.su;return`<div class="citem${ASEL===k?' sel':''}" data-c="${esc(k)}"><div class="nm">${esc(c.cl)}</div><div class="sub"><span class="pill ${s==='Sin confirmar'?'':s==='Modificado'?'warn':'ok'}">${s}</span><span>${esc(cap1(c.loc||c.pv))}</span><span>${esc(c.fl)}</span></div><div class="sub"><b style="color:var(--ink)">${mon(c.va)}</b><span>${n0(c.u)} u. asignadas</span><span>${c.ls.length} líneas</span></div></div>`}).join('')+(C.length>alimit?`<button class="btn sec2 more" id="amore">Mostrar más (${C.length-alimit})</button>`:'')||'<p class="empty">Sin clientes con esos filtros.</p>';
+  renderEditor();
+}
+function viajeTot(c){let u=0,val=0,m3=0;for(const l of c.ls){const x=planQ(l);u+=x;val+=x*l.vu;m3+=x*lvol(l)}return{u,val,m3}}
+function nextBiz(){const d=today();do{d.setDate(d.getDate()+1)}while(d.getDay()===0||d.getDay()===6);return dkey(d)}
+function renderEditor(){
+  const box=$('aed');if(!ASEL||!D.env){box.innerHTML='<p class="empty">Elegí un cliente de la lista para armar su viaje.</p>';return}
+  const c=aClients().find(x=>x.cl+'|'+x.su===ASEL);if(!c){box.innerHTML='<p class="empty">El cliente ya no está en el LstEnvios cargado.</p>';return}
+  const ck=ckey(c.cl,c.su),saved=VJ[ck];
+  if(!EDIT||EDIT.ck!==ck){EDIT={ck,q:{},fecha:saved?.fecha||nextBiz()};for(const l of c.ls)EDIT.q[lk(l)]=saved?(saved.q[lk(l)]??0):l.en}
+  const S=planSums();
+  const rows=c.ls.map(l=>{const own=EDIT.q[lk(l)]||0,saldo=stk(l)-((S[l.a+'|'+l.su]||0)-(own-l.en)),disp=Math.max(0,Math.min(l.q,l.en+saldo));return{l,own,saldo,disp}});
+  rows.sort((a,b)=>b.l.va-a.l.va||b.disp*b.l.vu-a.disp*a.l.vu);const asig=rows.filter(r=>r.l.en>0),otras=rows.filter(r=>!(r.l.en>0)&&(r.disp>0||r.own>0)),sin=rows.filter(r=>!(r.l.en>0)&&!(r.disp>0)&&!(r.own>0));
+  const sisVal=c.ls.reduce((s,l)=>s+l.va,0),sisU=c.ls.reduce((s,l)=>s+l.en,0);
+  const tr=(r,kind)=>{const l=r.l,chg=r.own!==l.en,over=r.own>Math.max(r.disp,0)&&r.own>0;return`<tr class="${kind==='add'&&r.own>0?'add':''}${kind==='sin'?' sinsaldo':''}"><td>${esc(l.fa)}</td><td>${fd(l.f)}</td><td><b>${esc(l.a)}</b><div class="cm">${esc(l.m)}</div></td><td class="num" style="${l.su==='1'?'font-weight:700':'color:var(--mut)'}">${n0(l.s1)}</td><td class="num" style="${l.su==='3'?'font-weight:700':'color:var(--mut)'}">${n0(l.s3)}</td><td class="num">${n0(l.q)}</td><td class="num">${n0(l.pos)}</td><td class="num">${n0(l.en)}</td><td class="num"><b>${n0(r.disp)}</b>${r.disp<l.q?`<div class="cm">saldo ${n0(Math.max(0,r.saldo))}</div>`:''}</td>
+    <td class="num">${kind==='sin'?'—':`<input type="number" class="qty${over?' over':chg?' chg':''}" min="0" max="${Math.max(r.disp,r.own)}" step="1" value="${r.own}" data-lk="${esc(lk(l))}" aria-label="Cantidad ${esc(l.a)}">`}</td><td class="num">${mon(r.own*l.vu)}<div class="cm">${mon(l.vu)} c/u</div></td><td class="num">${m3f(r.own*lvol(l))}</td><td class="cm">${esc(vend(l))}</td></tr>`};
+  const head='<thead><tr><th>Factura</th><th>Fecha fact.</th><th>Artículo</th><th class="num">Sal. CC</th><th class="num">Sal. BA</th><th class="num">Pend.</th><th class="num">Posible</th><th class="num">Entrega sist.</th><th class="num">Disponible</th><th class="num">Cantidad</th><th class="num">Valorizado</th><th class="num">m³</th><th>Vendedor</th></tr></thead>';
+  box.innerHTML=`<div class="lcard" style="padding:12px;margin-bottom:10px"><div class="nm" style="font-size:16px;font-weight:600">${esc(c.cl)} <span class="pill blue">Suc ${esc(c.su)}</span> <span class="pill">${esc(c.fl)}</span> ${saved?`<span class="pill ${saved.mod?'warn':'ok'}">${saved.mod?'Modificado':'Confirmado'} ${new Date(saved.at).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>`:''}</div>
+    <div class="count" style="padding:4px 0 0">${esc([c.ca,c.loc,c.pv].filter(x=>x&&x!=='.').join(' · '))} · Viaje ${esc(D.env.lines[0]?.via||'')}</div></div>
+    <div class="sumbar" id="asum"></div>
+    <div class="lcard"><div class="lhead" style="cursor:default"><div><div class="nm">1 · Asignado por el sistema</div><div class="sub">${asig.length} líneas · ${n0(sisU)} u. · ${mon(sisVal)}</div></div></div><div class="det"><table>${head}<tbody>${asig.map(r=>tr(r,'asig')).join('')||'<tr><td colspan="13" class="cm">El sistema no le asignó nada.</td></tr>'}</tbody></table></div></div>
+    <div class="lcard"><div class="lhead" style="cursor:default"><div><div class="nm">2 · Otras líneas con saldo para cambiar</div><div class="sub">Disponible = lo menor entre el pendiente y el saldo de la sucursal que factura (suc 1 → Sal. CC, suc 3 → Sal. BA; en negrita).</div></div></div><div class="det"><table>${head}<tbody>${otras.map(r=>tr(r,'add')).join('')||'<tr><td colspan="13" class="cm">No hay otras líneas con saldo.</td></tr>'}</tbody></table></div></div>
+    ${sin.length?`<details class="lcard" style="padding:0"><summary class="count" style="padding:12px;cursor:pointer">${sin.length} líneas pendientes sin saldo (no se pueden sumar)</summary><div class="det"><table>${head}<tbody>${sin.map(r=>tr(r,'sin')).join('')}</tbody></table></div></details>`:''}
+    <div class="btnrow" style="padding:4px 0 90px"><button class="btn" id="aconf" type="button">Confirmar viaje</button><button class="btn sec2" id="areset" type="button">Volver a lo del sistema</button><button class="btn" id="axls" type="button" style="background:var(--grn)">📤 Excel para el cliente</button><button class="btn sec2" id="acopy" type="button">📋 Copiar planilla</button>${saved?'<button class="btn del" id="adel" type="button">Quitar confirmación</button>':''}</div>`;
+  sumbar(c,sisVal,sisU);
+}
+function sumbar(c,sisVal,sisU){
+  let u=0,val=0,m3=0,mod=false,over=0;for(const l of c.ls){const x=EDIT.q[lk(l)]||0;u+=x;val+=x*l.vu;m3+=x*lvol(l);if(x!==l.en)mod=true}
+  document.querySelectorAll('#aed .qty.over').forEach(()=>over++);
+  const dif=val-sisVal,col=Math.abs(dif)<=sisVal*0.05?'var(--grn)':dif>0?'var(--red)':'var(--amb)';
+  $('asum').innerHTML=`<div><div class="l">Autorizado sistema</div><div class="v">${mon(sisVal)}</div></div><div><div class="l">Carga valorizada</div><div class="v">${mon(val)}</div></div><div><div class="l">Diferencia</div><div class="v" style="color:${col}">${dif>=0?'+':'−'}${mon(Math.abs(dif))}</div></div><div><div class="l">Unidades</div><div class="v">${n0(u)} <span class="cm">/ ${n0(sisU)}</span></div></div><div><div class="l">Volumen</div><div class="v">${m3f(m3)} m³</div></div><div><div class="l">Fecha estimada</div><input type="date" id="afecha" value="${EDIT.fecha}"></div>${over?`<div><div class="l">Atención</div><div class="v" style="color:var(--red);font-size:14px">${over} línea${over>1?'s':''} supera${over>1?'n':''} lo disponible</div></div>`:''}`;
+  $('aconf').textContent=mod?'Confirmar viaje modificado':'Confirmar viaje tal cual';
+}
+
+function excelCliente(c){
+  const S=planSums(),rows=c.ls.map(l=>{const own=EDIT.q[lk(l)]||0,saldo=stk(l)-((S[l.a+'|'+l.su]||0)-(own-l.en)),disp=Math.max(0,Math.min(l.q,l.en+saldo));return{l,own,disp}});
+  const asig=rows.filter(r=>r.own>0).sort((a,b)=>b.own*b.l.vu-a.own*a.l.vu);
+  const opc=rows.filter(r=>!(r.own>0)&&r.disp>0).sort((a,b)=>b.disp*b.l.vu-a.disp*a.l.vu);
+  const f=fromKey(EDIT.fecha),fs=f?f.toLocaleDateString('es-AR'):'';
+  const A=[['GUERRINI NEUMÁTICOS S.A.'],['Envío de mercadería pendiente'],[],['Cliente',c.cl],['Dirección',[c.ca,c.loc,c.pv].filter(x=>x&&x!=='.').join(' · ')],['Fecha estimada de envío',fs],['Fecha del informe',today().toLocaleDateString('es-AR')],[],
+    ['1. MERCADERÍA ASIGNADA PARA ESTE ENVÍO'],['Factura','Fecha factura','Artículo','Medida','Marca','Cantidad','Precio unitario','Importe']];
+  const r0=A.length;const ff=l=>{const d=fromKey(l.f);return d?d.toLocaleDateString('es-AR'):''};
+  asig.forEach(r=>A.push([r.l.fa,ff(r.l),+r.l.a||r.l.a,r.l.m,r.l.pr,r.own,r.l.vu,r.own*r.l.vu]));
+  const tA=asig.reduce((s,r)=>s+r.own*r.l.vu,0),uA=asig.reduce((s,r)=>s+r.own,0);
+  A.push(['','','','','Total',uA,'',tA]);const rTot1=A.length-1;
+  A.push([],['2. OTRAS LÍNEAS DE SU PENDIENTE DISPONIBLES'],['Si prefiere cambiar parte de lo asignado por estos artículos, indique la cantidad en la última columna.'],['Factura','Fecha factura','Artículo','Medida','Marca','Pendiente','Disponible','Precio unitario','Importe disponible','Cantidad elegida']);
+  const r1=A.length;opc.forEach(r=>A.push([r.l.fa,ff(r.l),+r.l.a||r.l.a,r.l.m,r.l.pr,r.l.q,r.disp,r.l.vu,r.disp*r.l.vu,'']));
+  if(!opc.length)A.push(['No hay otras líneas disponibles en este momento.']);
+  A.push([],['La disponibilidad de la sección 2 está sujeta a confirmación al momento de armar el envío.']);
+  const ws=XLSX.utils.aoa_to_sheet(A);
+  ws['!cols']=[{wch:10},{wch:13},{wch:10},{wch:30},{wch:14},{wch:11},{wch:15},{wch:16},{wch:18},{wch:16}];
+  const fmt=(r,cIdx,z)=>{const a=XLSX.utils.encode_cell({r,c:cIdx});if(ws[a])ws[a].z=z};
+  for(let r=r0;r<=rTot1;r++){fmt(r,6,'"$" #,##0');fmt(r,7,'"$" #,##0')}
+  for(let r=r1;r<r1+opc.length;r++){fmt(r,7,'"$" #,##0');fmt(r,8,'"$" #,##0')}
+  ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:7}},{s:{r:1,c:0},e:{r:1,c:7}}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Envío');
+  const name='Envio_'+c.cl.replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)+'_'+(EDIT.fecha||dkey(today()))+'.xlsx';
+  try{XLSX.writeFile(wb,name);toast('📤 Descargado '+name)}catch(e){toast('No se pudo descargar en esta vista. Abrilo desde GitHub.')}
+}
+$('alist').addEventListener('click',e=>{if(e.target.id==='amore'){alimit+=100;renderArmar();return}const it=e.target.closest('.citem');if(!it)return;ASEL=it.dataset.c;EDIT=null;renderArmar();if(innerWidth<860)$('aed').scrollIntoView({behavior:'smooth'})});
+['aq','asuc','afl','aver'].forEach(id=>$(id).addEventListener('input',()=>{alimit=80;renderArmar()}));
+$('aed').addEventListener('input',e=>{if(e.target.classList.contains('qty')){EDIT.q[e.target.dataset.lk]=Math.max(0,Math.round(+e.target.value||0));const c=aClients().find(x=>x.cl+'|'+x.su===ASEL);sumbar(c,c.ls.reduce((s,l)=>s+l.va,0),c.ls.reduce((s,l)=>s+l.en,0))}if(e.target.id==='afecha')EDIT.fecha=e.target.value});
+$('aed').addEventListener('change',e=>{if(e.target.classList.contains('qty'))renderEditor()});
+$('aed').addEventListener('click',e=>{const id=e.target.id;const c=aClients().find(x=>x.cl+'|'+x.su===ASEL);if(!c)return;
+  if(id==='aconf'){const mod=c.ls.some(l=>(EDIT.q[lk(l)]||0)!==l.en);const t=(()=>{let u=0,val=0,m3=0;c.ls.forEach(l=>{const x=EDIT.q[lk(l)]||0;u+=x;val+=x*l.vu;m3+=x*lvol(l)});return{u,val,m3}})();
+    VJ[EDIT.ck]={cl:c.cl,su:c.su,via:D.env.lines[0]?.via||'',fecha:EDIT.fecha,q:{...EDIT.q},mod,at:Date.now(),...t,sis:c.ls.reduce((s,l)=>s+l.va,0)};ls.set('tms_viajes',VJ);EDIT=null;renderArmar();renderViajes();toast('✓ Viaje confirmado: '+c.cl)}
+  if(id==='axls'){excelCliente(c);return}
+  if(id==='areset'){for(const l of c.ls)EDIT.q[lk(l)]=l.en;renderEditor()}
+  if(id==='adel'){delete VJ[EDIT.ck];ls.set('tms_viajes',VJ);EDIT=null;renderArmar();renderViajes();toast('Confirmación quitada')}
+  if(id==='acopy'){copy([['Cliente','Suc','Dirección','Localidad','Provincia','Fecha est.','Factura','Fecha factura','Artículo','Medida','Cantidad','Valorizado','m3','Vendedor'],...c.ls.filter(l=>(EDIT.q[lk(l)]||0)>0).map(l=>{const x=EDIT.q[lk(l)];return[c.cl,c.su,c.ca,c.loc,c.pv,EDIT.fecha,l.fa,fd(l.f),l.a,l.m,x,Math.round(x*l.vu),+(x*lvol(l)).toFixed(3),vend(l)]})],e.target)}});
 
 // ---- importaciones ----
 let iopen=new Set();
