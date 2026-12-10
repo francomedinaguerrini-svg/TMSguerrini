@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1d1d1f">
+<title>TMS Guerrini</title>
+<style>
+/* VOICE: herramienta diaria de logística, hermana del WMS
+   IDEA: mismo sistema visual del WMS (barra negra, pestañas, tarjetas blancas, azul #0071e3)
+   PICTURE: el mapa de corredores y los semáforos del pendiente
+   COLOUR and TYPE: #1d1d1f, #f5f5f7, azul #0071e3, rojo #d70015, ámbar #c93400, verde #248a3d; fuente del sistema
+   LAYOUT: header + pestañas fijas, métricas arriba, filtros, lista de tarjetas */
+*{box-sizing:border-box;margin:0;padding:0;min-width:0;-webkit-tap-highlight-color:transparent}
+:root{--bg:#f5f5f7;--ink:#1d1d1f;--mut:#86868b;--line:#e5e5ea;--card:#fff;--blue:#0071e3;--red:#d70015;--amb:#c93400;--grn:#248a3d;--redbg:#fff0f1;--ambbg:#fff5e6;--grnbg:#eefaf1;--chip:#f2f2f7}
+:root[data-theme=dark]{--bg:#000;--ink:#f5f5f7;--mut:#98989d;--line:#2c2c2e;--card:#1c1c1e;--redbg:#3a1114;--ambbg:#3a2510;--grnbg:#0f2e18;--chip:#2c2c2e}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000;--ink:#f5f5f7;--mut:#98989d;--line:#2c2c2e;--card:#1c1c1e;--redbg:#3a1114;--ambbg:#3a2510;--grnbg:#0f2e18;--chip:#2c2c2e}}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--ink);font-size:14px;overflow-x:clip}
+header{background:#1d1d1f;color:#fff;padding:12px 16px;position:sticky;top:0;z-index:100;display:flex;align-items:center;gap:10px}
+header h1{font-size:17px;font-weight:600;flex:1}
+header .tag{font-size:11px;background:#3a3a3c;padding:3px 8px;border-radius:10px;color:#c7c7cc;white-space:nowrap}
+header .tag.bad{background:#d70015;color:#fff}
+.tab-bar{background:#1d1d1f;border-top:1px solid #3a3a3c;position:sticky;top:44px;z-index:99;display:flex;overflow-x:auto;scrollbar-width:none}
+.tab-bar::-webkit-scrollbar{display:none}
+.tab{padding:10px 14px;font-size:13px;color:#a0a0a5;cursor:pointer;border:0;border-bottom:2px solid transparent;white-space:nowrap;flex-shrink:0;background:none;font-family:inherit;min-height:42px}
+.tab.active{color:#fff;border-bottom-color:var(--blue)}
+.tab b{display:inline-block;min-width:18px;padding:0 5px;margin-left:5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px}
+.view{display:none;max-width:1240px;margin:0 auto}.view.active{display:block}
+.sec{padding:12px}
+h2{font-size:15px;font-weight:600;padding:14px 12px 6px}
+.upload-zone{display:block;border:2px dashed #c7c7cc;border-radius:12px;padding:22px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s;background:var(--card)}
+.upload-zone:hover,.upload-zone.drag{border-color:var(--blue);background:#f0f7ff}
+:root[data-theme=dark] .upload-zone:hover{background:#0a1a2e}
+.upload-zone input{display:none}.upload-zone .icon{font-size:28px;margin-bottom:6px}.upload-zone p{font-size:13px;color:var(--mut)}.upload-zone strong{color:var(--blue)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.card{background:var(--card);border-radius:12px;padding:12px;border:1px solid var(--line)}
+.fcard{display:flex;gap:10px;align-items:flex-start}.fcard .ic{font-size:22px;line-height:1}
+.fcard .t{font-weight:600}.fcard .s{font-size:12px;color:var(--mut);margin-top:2px}
+.fcard.ok{border-left:4px solid var(--grn)}.fcard.warn{border-left:4px solid var(--amb);background:var(--ambbg)}.fcard.miss{border-left:4px solid #c7c7cc;opacity:.8}
+.metrics{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:12px 12px 0}
+.metric{background:var(--card);border-radius:12px;padding:12px;border:1px solid var(--line)}
+.metric-label{font-size:11px;color:var(--mut);margin-bottom:3px}
+.metric-value{font-size:22px;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.metric-sub{font-size:11px;color:var(--mut);margin-top:2px}
+.metric-value.rojo{color:var(--red)}.metric-value.ambar{color:var(--amb)}.metric-value.verde{color:var(--grn)}
+.filters{padding:10px 12px;display:flex;flex-wrap:wrap;gap:8px}
+input[type=text],input[type=search],input[type=number]{padding:9px 12px;border:1px solid #d2d2d7;border-radius:10px;font-size:16px;background:var(--card);color:var(--ink);outline:none;min-height:42px;font-family:inherit}
+input[type=search]{flex:2 1 220px}
+input:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,113,227,.15)}
+select{flex:1 1 140px;padding:9px 26px 9px 10px;border:1px solid #d2d2d7;border-radius:10px;font-size:14px;background:var(--card);color:var(--ink);outline:none;appearance:none;-webkit-appearance:none;min-height:42px;font-family:inherit;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2386868b' d='M6 8L1 3h10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 8px center}
+.sort-bar{display:flex;gap:6px;padding:0 12px 8px;overflow-x:auto;scrollbar-width:none;align-items:center}
+.sort-bar::-webkit-scrollbar{display:none}
+.sort-btn{white-space:nowrap;padding:7px 12px;border:1px solid #d2d2d7;border-radius:20px;font-size:12px;background:var(--card);color:var(--ink);cursor:pointer;flex-shrink:0;font-family:inherit;min-height:34px}
+.sort-btn.active{background:#1d1d1f;color:#fff;border-color:#1d1d1f}
+:root[data-theme=dark] .sort-btn.active{background:#f5f5f7;color:#000}
+.btn{padding:9px 16px;border-radius:10px;border:0;background:var(--blue);color:#fff;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;min-height:42px}
+.btn.sec2{background:var(--chip);color:var(--ink)}.btn.del{background:var(--redbg);color:var(--red)}
+.count{font-size:12px;color:var(--mut);padding:0 12px 6px}
+.list{padding:0 12px 90px}
+.lcard{background:var(--card);border-radius:12px;margin-bottom:8px;border:1px solid var(--line);overflow:hidden}
+.lhead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:12px;cursor:pointer;align-items:center}
+.lhead .nm{font-weight:600;font-size:14px}.lhead .sub{font-size:12px;color:var(--mut);margin-top:3px;display:flex;flex-wrap:wrap;gap:4px 10px}
+.nums{display:flex;gap:14px;text-align:right}.nums div{font-variant-numeric:tabular-nums}.nums .l{font-size:10px;color:var(--mut)}.nums .v{font-weight:600;font-size:15px;white-space:nowrap}
+.pill{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;background:var(--chip);white-space:nowrap}
+.pill.ok{background:var(--grnbg);color:var(--grn)}.pill.warn{background:var(--ambbg);color:var(--amb)}.pill.bad{background:var(--redbg);color:var(--red)}.pill.blue{background:#e8f2fd;color:var(--blue)}
+:root[data-theme=dark] .pill.blue{background:#0a2540}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:0}
+.dot.ok{background:var(--grn)}.dot.warn{background:#ff9f0a}.dot.bad{background:var(--red)}
+.bar{height:6px;background:var(--chip);border-radius:3px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--grn)}
+.det{border-top:1px solid var(--line);overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;font-weight:600;color:var(--mut);padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap;background:var(--bg)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cm{color:var(--mut);font-size:11px;max-width:26em}
+.empty{padding:40px 12px;text-align:center;color:var(--mut)}
+.more{display:block;margin:8px auto 0}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1d1d1f;color:#fff;padding:10px 20px;border-radius:20px;font-size:13px;z-index:999;opacity:0;transition:opacity .3s;pointer-events:none;max-width:92vw;text-align:center}
+.toast.show{opacity:1}
+.alert{margin:12px 12px 0;padding:10px 12px;border-radius:10px;background:var(--ambbg);color:var(--amb);font-size:13px}
+.alert.red{background:var(--redbg);color:var(--red)}
+/* viajes */
+.vtop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:8px;padding:12px 12px 0}
+.fig{position:relative;min-height:340px;background:#1d1d1f;border-radius:12px;overflow:hidden}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;padding:8px 12px 0;color:var(--mut)}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+.cor{border-left:6px solid var(--c)}
+.cor .lhead{cursor:default}
+.track{display:flex;gap:3px;height:8px;margin-top:6px}.seg{flex:1;background:var(--chip);border-radius:4px;overflow:hidden}.seg i{display:block;height:100%;background:var(--c)}
+.stop{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--c);color:#fff;font-size:11px;font-weight:700;margin-right:6px}
+tr.loc td{background:var(--bg);font-weight:600}
+td select{min-height:32px;font-size:12px;padding:4px 22px 4px 6px;flex:none;max-width:180px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;padding:12px}
+@media(max-width:760px){.vtop{grid-template-columns:1fr}.nums{gap:10px}.nums .hide-s{display:none}.lhead{grid-template-columns:1fr}.nums{text-align:left}}
+@media(prefers-reduced-motion:no-preference){.route{stroke-dasharray:6 6;animation:dash 1.6s linear infinite}@keyframes dash{to{stroke-dashoffset:-12}}}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:500;display:none;align-items:center;justify-content:center;padding:16px}
+.modal.show{display:flex}
+.mbox{background:var(--card);border-radius:16px;max-width:480px;width:100%;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.mbox h3{font-size:18px;margin-bottom:6px}.mbox p{color:var(--mut);font-size:13px;margin-bottom:14px}
+.mbox .upload-zone{margin-bottom:10px}
+</style>
+</head>
+<body>
+<header><h1>🚚 TMS Guerrini</h1><span class="tag" id="hdate">Sin datos</span></header>
+<nav class="tab-bar" id="tabs">
+  <button class="tab active" data-v="carga">📥 Carga diaria</button>
+  <button class="tab" data-v="pend">📋 Pendiente</button>
+  <button class="tab" data-v="viajes">🗺️ Viajes</button>
+  <button class="tab" data-v="imp">🚢 Importaciones</button>
+  <button class="tab" data-v="stock">🔎 Consultar</button>
+</nav>
+
+<main>
+<section class="view active" id="v-carga">
+  <div class="sec">
+    <label class="upload-zone" id="drop">
+      <input type="file" id="file" multiple accept=".msg,.xls,.xlsx,.xlsm">
+      <div class="icon">📂</div>
+      <p><strong>Arrastrá los 5 archivos del día</strong> o tocá para elegirlos</p>
+      <p>Los mails de Reportes (.msg) tal cual llegan, o sus adjuntos: InventarioFisico suc 1 y 3, LstPendientes, StockGlobal y TRANSITOS.</p>
+      <p>La planilla base (.xlsm con Clientes y MAESTRO) se carga una sola vez.</p>
+    </label>
+    <p class="count" style="padding:8px 2px" id="prog"></p>
+  </div>
+  <h2>Estado de los datos</h2>
+  <div class="sec" style="padding-top:0"><div class="grid" id="files"></div></div>
+  <div id="cargaAlert"></div>
+  <div class="btnrow"><button class="btn del" id="clear" type="button">Borrar datos del día</button><button class="btn sec2" id="clearAll" type="button">Borrar todo (incluye base)</button></div>
+  <p class="count">Los datos quedan guardados solo en este navegador. Nada se sube a internet.</p>
+</section>
+
+<section class="view" id="v-pend">
+  <div class="metrics" id="pm"></div>
+  <div class="filters">
+    <input type="search" id="pq" placeholder="Buscar cliente, artículo, factura o comentario">
+    <select id="psuc"><option value="">Todas las sucursales</option><option value="1">Suc 1 · Mendoza</option><option value="3">Suc 3 · Bs. As.</option></select>
+    <select id="pest"><option value="">Todos los estados</option><option>Completo</option><option>Parcial</option><option>Sin stock</option></select>
+    <select id="page"><option value="">Toda antigüedad</option><option value="ok">Hasta 48 hs</option><option value="warn">3 a 7 días</option><option value="bad">Más de 7 días</option></select>
+    <select id="pmo"><option value="">Todo flete</option><option>Propio</option><option>Expreso</option><option>Retira</option></select>
+  </div>
+  <div class="sort-bar" id="psort">
+    <span class="count" style="padding:0 4px 0 0">Ordenar:</span>
+    <button class="sort-btn active" data-k="entregable">Entregable hoy</button>
+    <button class="sort-btn" data-k="dmax">Antigüedad</button>
+    <button class="sort-btn" data-k="va">Valorizado</button>
+    <button class="sort-btn" data-k="q">Unidades</button>
+    <button class="sort-btn" data-k="cl">Cliente</button>
+    <button class="sort-btn" id="pcopy" style="margin-left:auto">📋 Copiar para Excel</button>
+  </div>
+  <p class="count" id="pcount"></p>
+  <div class="list" id="plist"></div>
+</section>
+
+<section class="view" id="v-viajes">
+  <div class="filters">
+    <select id="vsuc"><option value="1">Suc 1 · Mendoza</option><option value="3">Suc 3 · Bs. As.</option></select>
+    <select id="vbase"><option value="pos">Lo que se puede entregar hoy (con stock)</option><option value="q">Todo el pendiente</option></select>
+    <select id="vmo"><option value="Propio">Flete propio</option><option value="Expreso">Expresos</option><option value="">Propio + expresos</option></select>
+    <label class="count" style="display:flex;align-items:center;gap:6px;padding:0">Camión m³ <input type="number" id="vcap" min="1" value="90" style="width:90px"></label>
+  </div>
+  <div id="vAlert"></div>
+  <div class="vtop"><div class="metrics" id="vm" style="padding:0;align-content:start"></div><div><div class="fig" id="vmap"><svg id="vsvg" role="img" aria-label="Mapa de corredores"></svg></div></div></div>
+  <div class="legend" id="vleg"></div>
+  <div class="sort-bar" style="padding-top:10px"><span class="count" style="padding:0">Paradas ordenadas por distancia desde el depósito (línea recta). Podés pasar una localidad a otro corredor.</span><button class="sort-btn" id="vcopy" style="margin-left:auto">📋 Copiar para Excel</button></div>
+  <div class="list" id="vlist"></div>
+</section>
+
+<section class="view" id="v-imp">
+  <div class="metrics" id="im"></div>
+  <div class="filters">
+    <input type="search" id="iq" placeholder="Buscar contenedor, artículo, BL o proveedor">
+    <select id="ivia"><option value="">Todas las vías</option><option>Chile → Mendoza</option><option>Bs. As.</option></select>
+  </div>
+  <p class="count" id="icount"></p>
+  <div class="list" id="ilist"></div>
+</section>
+
+<section class="view" id="v-stock">
+  <div class="filters"><input type="search" id="sq" placeholder="Artículo, medida (205/55), diseño o proveedor"></div>
+  <p class="count" id="scount"></p>
+  <div class="list" id="slist"></div>
+</section>
+</main>
+<div class="modal" id="baseModal" role="dialog" aria-modal="true" aria-labelledby="bmT">
+  <div class="mbox">
+    <h3 id="bmT">📚 Cargá la planilla base</h3>
+    <p>Para empezar necesito tu planilla de logística (.xlsm). De ahí tomo la hoja <b>Clientes</b> (direcciones) y el <b>MAESTRO</b> (m³, pallet y rack). Se carga una sola vez y queda guardada en este navegador.</p>
+    <label class="upload-zone" id="bdrop"><input type="file" id="bfile" accept=".xlsm,.xlsx,.xls"><div class="icon">📂</div><p><strong>Elegí o arrastrá la planilla</strong></p><p id="bprog">Puede tardar unos segundos, es pesada.</p></label>
+    <button class="btn sec2" id="bskip" type="button" style="width:100%">Ahora no</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+// ===== TMS core: parsers + cálculos (sin DOM, testeable en node) =====
+const N=s=>String(s??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
+const NK=s=>N(s).replace(/[^A-Z0-9]/g,'');
+const VOLF=0.97;
+function xlDate(v){if(v instanceof Date)return new Date(v.getFullYear(),v.getMonth(),v.getDate());if(typeof v==='number'&&v>20000&&v<80000){const d=new Date(Math.round((v-25569)*864e5));return new Date(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())}
+  const m=String(v??'').match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);if(m){let y=+m[3];if(y<100)y+=2000;return new Date(y,+m[2]-1,+m[1])}return null}
+const dkey=d=>d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`:null;
+const fromKey=k=>{if(!k)return null;const[y,m,d]=k.split('-').map(Number);return new Date(y,m-1,d)};
+const num=v=>{if(typeof v==='number')return v;const n=parseFloat(String(v??'').replace(',','.'));return isNaN(n)?0:n};
+const isArt=v=>typeof v==='number'?v>0:/^\d+$/.test(String(v??'').trim());
+
+// --- extraer adjuntos de un .msg de Outlook (es un archivo CFB) ---
+function msgAttachments(XL,buf){
+  const cfb=XL.CFB.read(buf,{type:'array'});const out={};
+  const dec=(c,u)=>{const b=c instanceof Uint8Array?c:new Uint8Array(c);if(typeof TextDecoder!=='undefined')return new TextDecoder(u?'utf-16le':'latin1').decode(b);return Buffer.from(b).toString(u?'utf16le':'latin1')};
+  cfb.FullPaths.forEach((p,i)=>{const m=p.match(/__attach_version1\.0_#([0-9A-F]{8})\/__substg1\.0_(3701|3707|3704)(0102|001F|001E)$/i);if(!m)return;
+    const id=m[1],f=cfb.FileIndex[i];const a=out[id]||(out[id]={});
+    if(m[2]==='3701')a.data=f.content;else{const s=dec(f.content,m[3].toUpperCase()==='001F').replace(/\0+$/,'');if(m[2]==='3707'||!a.name)a.name=s}});
+  return Object.values(out).filter(a=>a.data&&a.data.length);
+}
+function rowsOf(XL,ws){return XL.utils.sheet_to_json(ws,{header:1,defval:null,raw:true})}
+function findRow(rows,pred,max=40){for(let i=0;i<Math.min(rows.length,max);i++)if(pred((rows[i]||[]).map(N)))return i;return -1}
+function labelDate(rows,re){for(let i=0;i<Math.min(rows.length,10);i++){const r=rows[i]||[];for(let j=0;j<r.length;j++)if(re.test(N(r[j]))){for(let k=j+1;k<Math.min(r.length,j+7);k++){const d=xlDate(r[k]);if(d)return d}const d=xlDate(r[j]);if(d)return d}}return null}
+
+// --- detectar y leer cada archivo del sistema ---
+function parseWorkbook(XL,wb,name){
+  const sn=wb.SheetNames.map(N);
+  if(sn.includes('CLIENTES')||sn.includes('MAESTRO'))return{kind:'base',pending:true};
+  if(sn.some(s=>/TRAN X (CHILE|BS)/.test(s)))return parseTransitos(XL,wb);
+  const rows=rowsOf(XL,wb.Sheets[wb.SheetNames[0]]);const top=rows.slice(0,8).map(r=>(r||[]).map(N).join(' ')).join(' ');
+  if(/INVENTARIO FISICO/.test(top))return parseFP(rows);
+  if(/STOCK GLOBALIZADO/.test(top))return parseSG(rows);
+  if(/PENDIENTE/.test(top)||findRow(rows,r=>r.includes('PEND.')&&r.includes('CLIENTE'))>=0)return parsePend(rows);
+  throw new Error(`No reconozco "${name}". Espero InventarioFisico, LstPendientes, StockGlobal, TRANSITOS o la planilla base.`);
+}
+function parseFP(rows){
+  const h=findRow(rows,r=>r.includes('ARTICULO')&&r.includes('STOCK'));if(h<0)throw new Error('Ficha de pila sin encabezado.');
+  const H=rows[h].map(N),c=k=>H.indexOf(k);const iS=c('SUC.'),iA=c('ARTICULO'),iP=c('PROVEEDOR'),iSt=c('STOCK'),iT=c('TRANSITO'),iD=c('DIAMETRO'),iSe=c('SECCION'),iL=c('LLANTA'),iDi=c('DISENO'),iPa=c('PASILLO'),iR=c('RACK'),iAl=c('ALTURA');
+  const items={};let suc=null;
+  for(const r of rows.slice(h+1)){if(!isArt(r[iA]))continue;if(suc==null&&r[iS]!=null)suc=String(Math.round(num(r[iS])));
+    items[String(r[iA]).trim()]={s:num(r[iSt]),t:num(r[iT]),p:r[iP]||'',m:medida(r[iD],r[iSe],r[iL],r[iDi]),u:[r[iPa],r[iR],r[iAl]].filter(x=>x!=null&&String(x).trim()).join('-')}}
+  if(!suc)throw new Error('No pude leer la sucursal de la ficha de pila.');
+  return{kind:'fp'+suc,date:dkey(labelDate(rows,/INVENTARIO FISICO/)),items,n:Object.keys(items).length};
+}
+function medida(d,s,l,di){d=String(d??'').trim();s=String(s??'').trim();l=String(l??'').trim();return[(d&&s&&s!=='0'?d+'/'+s:d)+(l?' R'+l:''),String(di??'').trim()].filter(Boolean).join(' ')}
+function parsePend(rows){
+  const h=findRow(rows,r=>r.includes('ARTICULO')&&r.includes('CLIENTE'));if(h<0)throw new Error('Pendiente sin encabezado.');
+  const H=rows[h].map(N),c=(...ks)=>{for(const k of ks){const i=H.indexOf(k);if(i>=0)return i}return -1};
+  const I={a:c('ARTICULO'),p:c('PROVEEDOR'),d:c('DIAMETRO'),se:c('SECCION'),l:c('LLANTA'),di:c('DISENO'),pe:c('PEND.'),f:c('FECHA'),fa:c('FACTURA'),cu:c('NROCUENTA'),cl:c('CLIENTE'),su:c('SUC.'),ve:c('VENDEDOR'),vu:c('VALORPU'),va:c('PENDIENTE'),cc:c('COMENT.COMERCIAL','COMENTARIO'),cg:c('COMENTARIOLOGI'),tr:c('TRANS')};
+  const lines=[];
+  for(const r of rows.slice(h+1)){if(!isArt(r[I.a])||!(num(r[I.pe])>0))continue;
+    lines.push({a:String(r[I.a]).trim(),pr:r[I.p]||'',m:medida(r[I.d],r[I.se],r[I.l],r[I.di]),q:num(r[I.pe]),f:dkey(xlDate(r[I.f])),fa:r[I.fa],cu:r[I.cu],cl:String(r[I.cl]??'').trim(),su:String(Math.round(num(r[I.su]))),ve:r[I.ve]||'',vu:num(r[I.vu]),va:num(r[I.va])||num(r[I.vu])*num(r[I.pe]),cc:String(r[I.cc]??'').trim(),cg:I.cg>=0?String(r[I.cg]??'').trim():'',tr:I.tr>=0?String(r[I.tr]??'').trim():''})}
+  return{kind:'pend',date:dkey(labelDate(rows,/PENDIENTE/)),lines,n:lines.length};
+}
+function parseSG(rows){
+  const h=findRow(rows,r=>r.includes('ARTICULO'));if(h<0)throw new Error('Stock globalizado sin encabezado.');
+  const H=rows[h].map((x,i)=>N(x)||N((rows[h-1]||[])[i]));const items={};
+  for(const r of rows.slice(h+1)){if(!isArt(r[0]))continue;const o={};H.forEach((k,i)=>{if(k&&i>0&&typeof r[i]==='number')o[k]=r[i]});o.PROVEEDOR=r[H.indexOf('PROVEEDOR')]||'';items[String(r[0]).trim()]=o}
+  return{kind:'sg',date:dkey(labelDate(rows,/STOCK GLOBALIZADO/)),items,n:Object.keys(items).length,cols:H.filter(Boolean)};
+}
+function parseTransitos(XL,wb){
+  const cont={};let n=0;
+  for(const s of wb.SheetNames){const S=N(s);const dest=/CHILE/.test(S)?'Chile → Mendoza':/BS/.test(S)?'Bs. As.':null;if(!dest||!/^TRAN X/.test(S))continue;
+    const rows=rowsOf(XL,wb.Sheets[s]);const h=findRow(rows,r=>r.includes('ARTICULO')&&r.includes('CONTENEDOR'));if(h<0)continue;
+    const H=rows[h].map(N),c=k=>H.findIndex(x=>x.startsWith(k));
+    const I={p:c('PROVEEDOR'),a:c('ARTICULO'),de:c('DESCRIPCION'),q:c('CANTIDAD'),fob:c('FOB'),im:c('IMPORTE'),bl:c('BL'),co:c('CONTENEDOR'),ds:c('DESTINACION'),ar:c('ARRIBO'),fc:c('FECHA DE CARGA'),fe:c('FECHA ESTIMADA'),cm:c('COMENTARIO')};
+    for(const r of rows.slice(h+1)){if(!r[I.co]||!isArt(r[I.a]))continue;n++;
+      const k=String(r[I.co]).trim();const C=cont[k]||(cont[k]={c:k,via:dest,pr:r[I.p]||'',bl:r[I.bl]||'',ds:r[I.ds]||'',ar:null,fc:null,fe:null,fcT:'',feT:'',q:0,imp:0,it:[]});
+      const ar=xlDate(r[I.ar]),fc=I.fc>=0?xlDate(r[I.fc]):null,fe=I.fe>=0?xlDate(r[I.fe]):null;
+      C.ar=dkey(ar)||C.ar;C.fc=dkey(fc)||C.fc;C.fe=dkey(fe)||C.fe;if(!fc&&I.fc>=0&&r[I.fc])C.fcT=String(r[I.fc]);if(!fe&&I.fe>=0&&r[I.fe])C.feT=String(r[I.fe]);
+      C.q+=num(r[I.q]);C.imp+=num(r[I.im]);C.it.push({a:String(r[I.a]).trim(),d:String(r[I.de]??''),q:num(r[I.q])})}}
+  if(!n)throw new Error('El archivo de tránsitos no tiene las hojas TRAN X CHILE / TRAN X BSAS esperadas.');
+  return{kind:'tr',date:null,cont:Object.values(cont),n:Object.keys(cont).length};
+}
+function parseBase(XL,wb){
+  const sheet=n=>{const k=wb.SheetNames.find(s=>N(s)===n);return k?rowsOf(XL,wb.Sheets[k]):null};
+  const cli={},art={};
+  const cr=sheet('CLIENTES');
+  if(cr){const h=findRow(cr,r=>r.includes('CLIENTE')&&r.includes('PROVINCIA'));if(h>=0){const H=cr[h].map(N);const a=H.indexOf('PROVINCIA'),b=H.indexOf('LOCALIDAD'),k=H.indexOf('CLIENTE'),d=H.findIndex(x=>x.startsWith('DIRECCI')),f=H.findIndex(x=>x.includes('FLETE'));
+    for(const r of cr.slice(h+1)){if(!r[k])continue;cli[NK(r[k])]={n:String(r[k]).trim(),p:r[a]??'',l:r[b]??'',d:d>=0?r[d]??'':'',fo:f>=0?String(r[f]??'').trim():''}}}}
+  const mr=sheet('MAESTRO');
+  if(mr){const h=findRow(mr,r=>r.includes('ARTICULO')&&r.includes('VOLUMEN'),5);if(h>=0){const H=mr[h].map(N);const ia=H.indexOf('ARTICULO'),iv=H.indexOf('VOLUMEN'),ip=H.indexOf('PALLET'),ir=H.indexOf('RACK');
+    for(const r of mr.slice(h+1)){if(!isArt(r[ia]))continue;const v=num(r[iv]);if(v>0||num(r[ip])||num(r[ir]))art[String(r[ia]).trim()]=[v,num(r[ip]),num(r[ir])]}}}
+  if(!Object.keys(cli).length&&!Object.keys(art).length)throw new Error('La planilla base no tiene hojas Clientes ni MAESTRO con el formato esperado.');
+  return{kind:'base',cli,art,nc:Object.keys(cli).length,na:Object.keys(art).length};
+}
+
+// --- modo de flete a partir de la columna Trans ---
+function modo(tr,fo){const t=N(tr);if(/RETIR|AUTOCARGA/.test(t))return'Retira';if(!t||/GUERRINI|PROPIO/.test(t))return'Propio';return'Expreso'}
+
+// --- cálculo del pendiente: reparte el stock de cada sucursal por antigüedad (FIFO) ---
+function calcPend(D,today){
+  const P=D.pend?.lines||[],fp={'1':D.fp1?.items||{},'3':D.fp3?.items||{}},vol=D.base?.art||{};
+  const arr={};for(const C of D.tr?.cont||[])for(const it of C.it)(arr[it.a]=arr[it.a]||[]).push({c:C.c,q:it.q,via:C.via,f:C.via==='Bs. As.'?C.ar:(C.fe||C.fc||C.ar),t:C.feT||C.fcT});
+  const disp={};const L=P.map((l,i)=>({...l,i})).sort((a,b)=>(a.f||'').localeCompare(b.f||'')||a.i-b.i);
+  for(const l of L){const k=l.su+'|'+l.a;if(!(k in disp))disp[k]=Math.max(0,fp[l.su]?.[l.a]?.s||0);
+    l.st=fp[l.su]?.[l.a]?.s??null;l.pos=Math.min(l.q,disp[k]);disp[k]-=l.pos;l.falta=l.q-l.pos;
+    const fd=fromKey(l.f);l.dias=fd?Math.round((today-fd)/864e5):null;
+    l.est=l.pos>=l.q?'Completo':l.pos>0?'Parcial':'Sin stock';
+    l.mo=modo(l.tr);const v=vol[l.a]?.[0]||0;l.m3=v*VOLF*l.q;l.m3p=v*VOLF*l.pos;l.vp=l.vu*l.pos;l.sinVol=!v;
+    l.arr=l.falta>0?(arr[l.a]||[]):[];}
+  const C={};for(const l of L){const k=l.cl+'|'+l.su;const c=C[k]||(C[k]={cl:l.cl,su:l.su,cu:l.cu,ve:l.ve,tr:l.tr,mo:l.mo,ls:[],q:0,pos:0,va:0,vp:0,m3:0,m3p:0,dmax:0,cg:''});
+    c.ls.push(l);c.q+=l.q;c.pos+=l.pos;c.va+=l.va;c.vp+=l.vp;c.m3+=l.m3;c.m3p+=l.m3p;c.dmax=Math.max(c.dmax,l.dias||0);if(l.cg&&!c.cg)c.cg=l.cg}
+  return{lines:L,clients:Object.values(C)};
+}
+const sem=d=>d==null?'':d<=2?'ok':d<=7?'warn':'bad';
+
+// --- ruteo ---
+const PROV={'MENDOZA':[-32.89,-68.84],'SAN JUAN':[-31.54,-68.53],'SAN LUIS':[-33.30,-66.34],'CORDOBA':[-31.42,-64.18],'SANTA FE':[-31.63,-60.70],'BUENOS AIRES':[-34.92,-57.95],'CAPITAL FEDERAL':[-34.60,-58.38],'LA RIOJA':[-29.41,-66.86],'CATAMARCA':[-28.47,-65.78],'TUCUMAN':[-26.82,-65.22],'SALTA':[-24.79,-65.41],'JUJUY':[-24.19,-65.30],'SANTIAGO DEL ESTERO':[-27.79,-64.26],'CHACO':[-27.45,-58.99],'FORMOSA':[-26.18,-58.17],'CORRIENTES':[-27.47,-58.83],'MISIONES':[-27.37,-55.90],'ENTRE RIOS':[-31.73,-60.53],'LA PAMPA':[-36.62,-64.29],'NEUQUEN':[-38.95,-68.06],'RIO NEGRO':[-40.81,-63.00],'CHUBUT':[-43.30,-65.10],'SANTA CRUZ':[-51.62,-69.22],'TIERRA DEL FUEGO':[-54.80,-68.30]};
+const PALIAS={'TIGRE':'BUENOS AIRES','MAR DEL PLATA':'BUENOS AIRES','BALCARCE':'BUENOS AIRES','LA PLATA':'BUENOS AIRES','ROSARIO':'SANTA FE','CABA':'CAPITAL FEDERAL','CIUDAD AUTONOMA DE BUENOS AIRES':'CAPITAL FEDERAL','BS AS':'BUENOS AIRES','BS. AS.':'BUENOS AIRES'};
+const LOC={'MENDOZA CIUDAD':[-32.89,-68.84],'GODOY CRUZ':[-32.93,-68.85],'GUAYMALLEN':[-32.90,-68.79],'LAS HERAS':[-32.85,-68.83],'MAIPU':[-32.98,-68.79],'LUJAN DE CUYO':[-33.04,-68.88],'SAN ROQUE':[-33.03,-68.60],'FRAY LUIS BELTRAN':[-33.00,-68.66],'SAN FCO DEL MONTE':[-32.92,-68.80],'RIVADAVIA':[-33.19,-68.46],'TULUMAYA':[-32.72,-68.60],'SAN CARLOS':[-33.77,-69.04],'SAN MARTIN|MENDOZA':[-33.08,-68.47],'JUNIN|MENDOZA':[-33.14,-68.49],'TUNUYAN':[-33.58,-69.02],'TUPUNGATO':[-33.37,-69.15],'SAN RAFAEL':[-34.62,-68.33],'GENERAL ALVEAR':[-34.98,-67.70],'MALARGUE':[-35.47,-69.58],'ALTA GRACIA':[-31.65,-64.43],'RIO CUARTO':[-33.12,-64.35],'VILLA MARIA':[-32.41,-63.24],'MONTECRISTO':[-31.34,-63.94],'SAN FRANCISCO':[-31.43,-62.08],'VILLA CARLOS PAZ':[-31.42,-64.50],'VILLA MERCEDES':[-33.68,-65.46],'MERLO':[-32.34,-65.01],'ROSARIO':[-32.95,-60.65],'RECONQUISTA':[-29.15,-59.65],'RAFAELA':[-31.25,-61.49],'ESPERANZA':[-31.45,-60.93],'VENADO TUERTO':[-33.75,-61.97],'CONCEPCION DEL URUGUAY':[-32.48,-58.24],'PARANA':[-31.73,-60.53],'SAN MIGUEL DE TUCUMAN':[-26.82,-65.22],'CHARATA':[-27.22,-61.19],'RESISTENCIA':[-27.45,-58.99],'POSADAS':[-27.37,-55.90],'SANTA ROSA':[-36.62,-64.29],'GENERAL ROCA':[-39.03,-67.58],'CIPOLLETTI':[-38.94,-67.99],'GAIMAN':[-43.29,-65.49],'TRELEW':[-43.25,-65.31],'COMODORO RIVADAVIA':[-45.86,-67.48],'CAPITAL FEDERAL':[-34.60,-58.38],'BUENOS AIRES':[-34.60,-58.38],'BAHIA BLANCA':[-38.72,-62.27],'MAR DEL PLATA':[-38.00,-57.56],'OLAVARRIA':[-36.89,-60.32],'SALADILLO':[-35.64,-59.78],'25 DE MAYO':[-35.43,-60.17],'RAUCH':[-36.77,-59.09],'RAMALLO':[-33.49,-60.00],'LA PLATA':[-34.92,-57.95],'LISANDRO OLMOS':[-35.00,-58.03],'ENSENADA':[-34.86,-57.91],'BERAZATEGUI':[-34.76,-58.21],'QUILMES':[-34.72,-58.25],'LOMAS DE ZAMORA':[-34.76,-58.40],'LOMAS DEL MIRADOR':[-34.66,-58.53],'LA MATANZA':[-34.70,-58.60],'EL PALOMAR':[-34.61,-58.59],'MORON':[-34.65,-58.62],'CASTELAR':[-34.65,-58.64],'GENERAL PACHECO':[-34.46,-58.65],'TIGRE':[-34.43,-58.58],'JUNIN|BUENOS AIRES':[-34.59,-60.95],'ARRECIFES':[-34.06,-60.10],'CASBAS':[-36.76,-62.50],'PERGAMINO':[-33.89,-60.57],'TANDIL':[-37.32,-59.13],'AZUL':[-36.78,-59.86],'NECOCHEA':[-38.55,-58.74],'CURUZU CUATIA':[-29.79,-58.05],'TEODELINA':[-34.19,-61.53],'BELL VILLE':[-32.63,-62.69],'SAN FERNANDO|CATAMARCA':[-28.47,-65.78],'VICENTE LOPEZ':[-34.53,-58.47],'MERCEDES|BUENOS AIRES':[-34.65,-59.43],'BANFIELD':[-34.74,-58.40],'CAUCETE':[-31.65,-68.28],'DESAMPARADOS':[-31.53,-68.56],'LA BANDA':[-27.73,-64.24],'SAN JUSTO|BUENOS AIRES':[-34.68,-58.56],'VILLA GOBERNADOR GALVEZ':[-33.03,-60.63],'BARRIO ARGUELLO':[-31.35,-64.25],'GENERAL RODRIGUEZ':[-34.61,-58.95],'PIGUE':[-37.61,-62.40],'BALCARCE':[-37.85,-58.26],'MAYOR BURATOVICH':[-39.26,-62.62],'ITUZAINGO|BUENOS AIRES':[-34.66,-58.67],'LABOULAYE':[-34.13,-63.39],'CITY BELL':[-34.87,-58.05],'GENERAL VILLEGAS':[-35.03,-63.01],'LANUS':[-34.70,-58.39],'PUNTA ALTA':[-38.88,-62.08],'REALICO':[-35.04,-64.25],'LUIS GUILLON':[-34.80,-58.45],'MUNRO':[-34.53,-58.52],'SAN MIGUEL|BUENOS AIRES':[-34.54,-58.71],'AVELLANEDA|SANTA FE':[-29.12,-59.66],'AVELLANEDA|BUENOS AIRES':[-34.66,-58.37],'VIRREYES':[-34.47,-58.55],'RODEO DE LA CRUZ':[-32.92,-68.75],'SAN CARLOS DE BARILOCHE':[-41.13,-71.31],'SAN ANTONIO DE ARECO':[-34.25,-59.47],'VILLANUEVA|MENDOZA':[-32.91,-68.78],'TORTUGUITAS':[-34.47,-58.75],'LUJAN|BUENOS AIRES':[-34.57,-59.11],'CHIVILCOY':[-34.90,-60.02],'CHIMBAS':[-31.49,-68.53],'SALTO|BUENOS AIRES':[-34.29,-60.25],'LINCOLN':[-34.87,-61.53],'LOBOS':[-35.18,-59.10],'CAUCETE|SAN JUAN':[-31.65,-68.28],'TRENQUE LAUQUEN':[-35.97,-62.73]};
+const LALIAS={'CIUDAD|MENDOZA':'MENDOZA CIUDAD','MENDOZA|MENDOZA':'MENDOZA CIUDAD','CAPITAL|MENDOZA':'MENDOZA CIUDAD','VEINTICINCO DE MAYO':'25 DE MAYO','CABA':'CAPITAL FEDERAL','BUENOS AIRES|CAPITAL FEDERAL':'CAPITAL FEDERAL','CIUDAD AUTONOMA DE BUENOS AIRES':'CAPITAL FEDERAL','LAPLATA':'LA PLATA','SAN MIGUEL DE TUC':'SAN MIGUEL DE TUCUMAN','TUCUMAN':'SAN MIGUEL DE TUCUMAN','CAP FED':'CAPITAL FEDERAL','CAP. FED':'CAPITAL FEDERAL','MAYOR BURATIVICH':'MAYOR BURATOVICH','MAR DEL PLATA SUR':'MAR DEL PLATA','QUEQUEN NECOCHEA':'NECOCHEA','BARILOCHE':'SAN CARLOS DE BARILOCHE'};
+const ORIG={'1':{name:'Depósito Mendoza',ll:[-32.89,-68.84]},'3':{name:'Depósito Bs. As.',ll:[-34.62,-58.45]}};
+const CORR={'1':[['Mendoza (local)',p=>p==='MENDOZA'],['Sur · La Pampa y Patagonia',(p,ll)=>['LA PAMPA','NEUQUEN','RIO NEGRO','CHUBUT','SANTA CRUZ','TIERRA DEL FUEGO'].includes(p)||(p==='BUENOS AIRES'&&ll[1]<-61.3)],['Norte · RN 40',p=>['SAN JUAN','LA RIOJA','CATAMARCA','TUCUMAN','SALTA','JUJUY','SANTIAGO DEL ESTERO','CHACO','FORMOSA'].includes(p)],['Centro · San Luis, Córdoba, Santa Fe',p=>['SAN LUIS','CORDOBA','SANTA FE','ENTRE RIOS','CORRIENTES','MISIONES'].includes(p)],['Buenos Aires · RN 7',p=>['BUENOS AIRES','CAPITAL FEDERAL'].includes(p)]],
+ '3':[['AMBA',(p,ll,d)=>d<70],['Buenos Aires interior',p=>p==='BUENOS AIRES'||p==='CAPITAL FEDERAL'],['Litoral',p=>['SANTA FE','ENTRE RIOS','CORRIENTES','MISIONES','CHACO','FORMOSA'].includes(p)],['Centro y Cuyo',p=>['CORDOBA','SAN LUIS','MENDOZA','SAN JUAN'].includes(p)],['Norte',p=>['TUCUMAN','SALTA','JUJUY','SANTIAGO DEL ESTERO','CATAMARCA','LA RIOJA'].includes(p)],['Sur',p=>['LA PAMPA','NEUQUEN','RIO NEGRO','CHUBUT','SANTA CRUZ','TIERRA DEL FUEGO'].includes(p)]]};
+const SIN='Sin dirección';
+function km(a,b){const R=6371,r=Math.PI/180,dl=(b[0]-a[0])*r,dg=(b[1]-a[1])*r,x=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dg/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function prov(p){const n=N(p).replace(/\.+$/,'');if(!n||n==='0')return'';return PALIAS[n]||n}
+function canonLoc(p,l){const n=N(l).replace(/\.+$/,'');if(!n||n==='0')return'';if(n==='CAPITAL'||n==='CIUDAD'&&p!=='MENDOZA')return p;return LALIAS[n+'|'+p]||LALIAS[n]||n}
+function locate(p,l){if(l){const k=LOC[l+'|'+p]||LOC[l];if(k)return{ll:k,aprox:false}}return PROV[p]?{ll:PROV[p],aprox:!(l&&l===p)}:null}
+function route(clients,suc,over,useQ){
+  const o=ORIG[suc],defs=CORR[suc],C={};for(const d of defs)C[d[0]]={name:d[0],locs:{},u:0,val:0,m3:0};C[SIN]={name:SIN,locs:{},u:0,val:0,m3:0};
+  for(const c of clients){const u=useQ?c.q:c.pos;if(!(u>0))continue;const val=useQ?c.va:c.vp,m3=useQ?c.m3:c.m3p;
+    const rp=N(c.addr?.p).replace(/\.+$/,''),p=prov(c.addr?.p),l=PALIAS[rp]&&LOC[rp]?rp:canonLoc(p,c.addr?.l);const g=p?locate(p,l):null;let cn=SIN,d=null;
+    if(g){d=km(o.ll,g.ll);const key=suc+'|'+p+'|'+l;cn=over[key]&&C[over[key]]?over[key]:(defs.find(x=>x[1](p,g.ll,d))||[defs[defs.length-1][0]])[0]}
+    const lk=p+'|'+(l||'');const K=C[cn];const L=K.locs[lk]||(K.locs[lk]={prov:p,loc:l,ll:g?.ll||null,aprox:g?g.aprox:true,km:d,cl:[],u:0,val:0,m3:0,key:suc+'|'+p+'|'+l});
+    L.cl.push({n:c.cl,u,val,m3,dir:c.addr?.d||'',tr:c.tr,dmax:c.dmax});for(const t of[L,K]){t.u+=u;t.val+=val;t.m3+=m3}}
+  const list=Object.values(C).filter(c=>c.u>0).map(c=>({...c,locs:Object.values(c.locs).sort((a,b)=>(a.km??1e9)-(b.km??1e9)).map(l=>({...l,cl:l.cl.sort((a,b)=>b.m3-a.m3)}))}));
+  list.sort((a,b)=>(a.name===SIN)-(b.name===SIN)||(a.locs[0]?.km??1e9)-(b.locs[0]?.km??1e9));
+  return{origin:o,list,names:defs.map(d=>d[0])};
+}
+if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={parseWorkbook,parseBase,msgAttachments,calcPend,route,N,NK,dkey,fromKey,modo};
+
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=new Intl.NumberFormat('es-AR');const n0=v=>nf.format(Math.round(v||0));
+const m3f=v=>(v||0).toLocaleString('es-AR',{maximumFractionDigits:1});
+const mon=v=>{v=v||0;return'$ '+(Math.abs(v)>=1e9?(v/1e9).toLocaleString('es-AR',{maximumFractionDigits:2})+' mil M':Math.abs(v)>=1e6?(v/1e6).toLocaleString('es-AR',{maximumFractionDigits:1})+' M':nf.format(Math.round(v)))};
+const pct=v=>Math.round((v||0)*100)+'%';
+const fd=k=>{const d=fromKey(k);return d?d.toLocaleDateString('es-AR',{day:'2-digit',month:'2-digit',year:'2-digit'}):'—'};
+const cap1=s=>String(s||'').toLowerCase().replace(/(^|\s)\S/g,m=>m.toUpperCase());
+const today=()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate())};
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),3200)}
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+// ---- IndexedDB ----
+const DB={db:null,mem:{},
+  open(){return new Promise(r=>{try{const q=indexedDB.open('tms_guerrini',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>{this.db=q.result;r()};q.onerror=()=>r()}catch(e){r()}})},
+  tx(m){return this.db.transaction('kv',m).objectStore('kv')},
+  get(k){if(!this.db)return Promise.resolve(this.mem[k]);return new Promise(r=>{const q=this.tx('readonly').get(k);q.onsuccess=()=>r(q.result);q.onerror=()=>r(this.mem[k])})},
+  set(k,v){this.mem[k]=v;if(!this.db)return Promise.resolve();return new Promise(r=>{const q=this.tx('readwrite').put(v,k);q.onsuccess=()=>r();q.onerror=()=>r()})},
+  del(k){delete this.mem[k];if(!this.db)return Promise.resolve();return new Promise(r=>{const q=this.tx('readwrite').delete(k);q.onsuccess=()=>r();q.onerror=()=>r()})}};
+const KINDS=[['fp1','🏭','Ficha de pila · Suc 1','InventarioFisico'],['fp3','🏢','Ficha de pila · Suc 3','InventarioFisico'],['pend','📋','Pendiente de entrega','LstPendientes'],['sg','🌐','Stock globalizado','StockGlobal'],['tr','🚢','Tránsitos','TRANSITOS'],['base','📚','Base fija (Clientes + MAESTRO)','planilla .xlsm']];
+const D={};let R=null;
+
+async function init(){await DB.open();for(const[k]of KINDS)D[k]=await DB.get(k);recalc();askBase()}
+function askBase(){$('baseModal').classList.toggle('show',!D.base)}
+function recalc(){R=D.pend?calcPend(D,today()):null;if(R&&D.base)R.clients.forEach(c=>c.addr=D.base.cli[NK(c.cl)]);renderAll()}
+function renderAll(){renderCarga();renderPend();renderViajes();renderImp();renderStock();header()}
+function header(){const ds=['fp1','fp3','pend','sg'].map(k=>D[k]?.date).filter(Boolean);const h=$('hdate');
+  if(!ds.length){h.textContent='Sin datos';h.className='tag';return}const d=ds.sort().pop();const old=d!==dkey(today());
+  h.textContent=(old?'⚠️ ':'')+'Datos al '+fd(d);h.className='tag'+(old?' bad':'')}
+
+// ---- carga de archivos ----
+async function handle(files,progEl){
+  const prog=progEl||$('prog');let ok=0;
+  for(const f of files){prog.textContent='Leyendo '+f.name+'…';await new Promise(r=>setTimeout(r,20));
+    try{const buf=new Uint8Array(await f.arrayBuffer());const parts=/\.msg$/i.test(f.name)?msgAttachments(XLSX,buf).filter(a=>/\.(xls|xlsx|xlsm|csv)$/i.test(a.name)):[{name:f.name,data:buf}];
+      if(!parts.length)throw new Error(f.name+': el mail no trae un Excel adjunto.');
+      for(const p of parts){const isBase=/\.xlsm$/i.test(p.name)||f.size>4e6;
+        if(isBase)prog.textContent='Leyendo la base (Clientes + MAESTRO), puede tardar unos segundos…';await new Promise(r=>setTimeout(r,20));
+        const wb=XLSX.read(p.data,isBase?{type:'array',sheets:['Clientes','MAESTRO'],dense:true}:{type:'array',dense:true});
+        let r=parseWorkbook(XLSX,wb,p.name);if(r.kind==='base')r=parseBase(XLSX,wb);
+        r.file=p.name;r.at=Date.now();D[r.kind]=r;await DB.set(r.kind,r);ok++;
+        toast('✓ '+KINDS.find(k=>k[0]===r.kind)[2]+(r.date?' al '+fd(r.date):''))}}
+    catch(e){toast('⚠️ '+e.message);console.error(e)}}
+  prog.textContent=ok?`${ok} archivo${ok>1?'s':''} cargado${ok>1?'s':''}.`:'';recalc();if(D.base)$('baseModal').classList.remove('show');
+}
+function renderCarga(){
+  const t=dkey(today()),dates=['fp1','fp3','pend','sg'].map(k=>D[k]?.date).filter(Boolean),ref=dates.sort().pop();
+  $('files').innerHTML=KINDS.map(([k,ic,nm,src])=>{const d=D[k];let st='miss',s=`Falta · se carga desde ${src}`;
+    if(d){const old=d.date&&d.date!==ref;st=old?'warn':'ok';
+      s=(d.date?'Al '+fd(d.date)+' · ':'')+(k==='base'?`${n0(d.nc)} clientes · ${n0(d.na)} artículos con volumen`:k==='tr'?`${n0(d.n)} contenedores`:k==='pend'?`${n0(d.n)} líneas`:`${n0(d.n)} artículos`)+(old?' · ⚠️ fecha distinta al resto':'')+`<br>Cargado ${new Date(d.at).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}`}
+    return`<div class="card fcard ${st}"><div class="ic">${ic}</div><div><div class="t">${nm}</div><div class="s">${s}</div></div></div>`}).join('');
+  const miss=KINDS.filter(([k])=>!D[k]).map(k=>k[2]);
+  $('cargaAlert').innerHTML=(ref&&ref!==t?`<div class="alert red">Los datos son del ${fd(ref)}, no de hoy. Cargá los archivos de hoy.</div>`:'')+(miss.length?`<div class="alert">Falta: ${esc(miss.join(', '))}.</div>`:'');
+}
+
+// ---- pendiente ----
+let psort='entregable',plimit=60;const open=new Set();
+function pFilter(){if(!R)return[];const q=N($('pq').value),su=$('psuc').value,es=$('pest').value,ag=$('page').value,mo=$('pmo').value;
+  return R.clients.map(c=>{const ls=c.ls.filter(l=>(!es||l.est===es)&&(!ag||sem(l.dias)===ag)&&(!q||N(c.cl+' '+l.a+' '+l.m+' '+l.fa+' '+l.cg+' '+l.cc+' '+c.tr).includes(q)));
+    if(!ls.length||(su&&c.su!==su)||(mo&&c.mo!==mo))return null;const s=(f)=>ls.reduce((x,l)=>x+f(l),0);
+    return{...c,ls,q:s(l=>l.q),pos:s(l=>l.pos),va:s(l=>l.va),vp:s(l=>l.vp),m3p:s(l=>l.m3p),dmax:Math.max(...ls.map(l=>l.dias||0))}}).filter(Boolean)}
+function renderPend(){
+  const el=$('plist');if(!R){$('pm').innerHTML='';el.innerHTML='<p class="empty">Cargá el pendiente de entrega y las fichas de pila en <b>Carga diaria</b>.</p>';$('pcount').textContent='';return}
+  const C=pFilter(),L=C.flatMap(c=>c.ls),s=f=>L.reduce((x,l)=>x+f(l),0);
+  const q=s(l=>l.q),pos=s(l=>l.pos),v48=s(l=>l.dias>2?l.q:0),ent48=s(l=>l.dias>2?l.pos:0),sin=s(l=>l.est==='Sin stock'?l.q:0),nocom=C.filter(c=>c.dmax>2&&!c.cg).length;
+  $('pm').innerHTML=[['Unidades pendientes',n0(q),'',`${n0(L.length)} líneas · ${n0(C.length)} clientes`],['Valorizado pendiente',mon(s(l=>l.va)),'',''],['Entregable hoy',n0(pos),'verde',`${pct(q?pos/q:0)} del pendiente · ${mon(s(l=>l.vp))}`],['Fuera de 48 hs',n0(v48),v48?'rojo':'',`${n0(ent48)} u. tienen stock y no salieron`],['Sin stock en la suc.',n0(sin),sin?'ambar':'',`${n0(s(l=>l.est==='Sin stock'&&l.arr.length?l.q:0))} u. llegan en contenedor`],['Sin justificar',nocom,nocom?'rojo':'','clientes fuera de 48 hs sin comentario de logística']]
+    .map(([l,v,c,sub])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value ${c}">${v}</div>${sub?`<div class="metric-sub">${sub}</div>`:''}</div>`).join('');
+  const k=psort;C.sort((a,b)=>k==='cl'?a.cl.localeCompare(b.cl):k==='entregable'?(b.vp-a.vp)||(b.dmax-a.dmax):(b[k]-a[k]));
+  $('pcount').textContent=`${n0(C.length)} clientes`;
+  el.innerHTML=C.slice(0,plimit).map(c=>{const key=c.cl+'|'+c.su,isO=open.has(key),sm=sem(c.dmax);
+    return`<div class="lcard"><div class="lhead" data-k="${esc(key)}"><div><div class="nm"><span class="dot ${sm}"></span>${esc(c.cl)}</div>
+      <div class="sub"><span class="pill blue">Suc ${esc(c.su)}</span><span class="pill">${esc(c.mo)}${c.mo==='Expreso'&&c.tr?': '+esc(c.tr):''}</span><span class="pill ${sm}">${c.dmax} día${c.dmax!==1?'s':''}</span>${c.ve?`<span>${esc(c.ve)}</span>`:''}${c.cg?`<span>💬 ${esc(c.cg)}</span>`:''}</div>
+      <div class="bar"><i style="width:${c.q?Math.round(c.pos/c.q*100):0}%"></i></div></div>
+      <div class="nums"><div><div class="l">Pend.</div><div class="v">${n0(c.q)}</div></div><div><div class="l">Entregable</div><div class="v">${n0(c.pos)}</div></div><div class="hide-s"><div class="l">Valorizado</div><div class="v">${mon(c.va)}</div></div><div class="hide-s"><div class="l">m³ entreg.</div><div class="v">${m3f(c.m3p)}</div></div></div></div>
+      ${isO?`<div class="det"><table><thead><tr><th>Artículo</th><th>Medida</th><th>Factura</th><th>Fecha</th><th class="num">Días</th><th class="num">Pend.</th><th class="num">Stock suc.</th><th class="num">Entregable</th><th>Estado</th><th>Llega</th><th>Comentarios</th></tr></thead><tbody>${c.ls.map(l=>`<tr><td>${esc(l.a)}</td><td>${esc(l.m)}<div class="cm">${esc(l.pr)}</div></td><td>${esc(l.fa)}</td><td>${fd(l.f)}</td><td class="num"><span class="pill ${sem(l.dias)}">${l.dias??'—'}</span></td><td class="num">${n0(l.q)}</td><td class="num">${l.st==null?'—':n0(l.st)}</td><td class="num"><b>${n0(l.pos)}</b></td><td><span class="pill ${l.est==='Completo'?'ok':l.est==='Parcial'?'warn':'bad'}">${l.est}</span></td><td class="cm">${l.arr.slice(0,2).map(a=>`${n0(a.q)} u. ${esc(a.c)} · ${a.via==='Bs. As.'?'arribo BA':'Chile'} ${a.f?fd(a.f):esc(a.t||'s/f')}`).join('<br>')}</td><td class="cm">${l.cg?'💬 '+esc(l.cg)+'<br>':''}${esc(l.cc)}</td></tr>`).join('')}</tbody></table></div>`:''}</div>`}).join('')+(C.length>plimit?`<button class="btn sec2 more" id="pmore">Mostrar más (${n0(C.length-plimit)})</button>`:'')||'<p class="empty">Nada con esos filtros.</p>';
+}
+
+// ---- viajes ----
+const COLS=['#30d158','#64d2ff','#bf5af2','#ffd60a','#ff9f0a','#ff375f'];let VB=null,vover=ls.get('tms_over',{});
+$('vcap').value=ls.get('tms_cap',90);
+function renderViajes(){
+  const el=$('vlist');if(!R){$('vm').innerHTML='';el.innerHTML='<p class="empty">Cargá los archivos del día en <b>Carga diaria</b>.</p>';$('vAlert').innerHTML='';VB=null;drawMap();return}
+  $('vAlert').innerHTML=D.base?'':'<div class="alert red">Falta la base fija: sin la hoja Clientes no hay direcciones y sin el MAESTRO no hay m³. Cargala en Carga diaria.</div>';
+  const su=$('vsuc').value,useQ=$('vbase').value==='q',mo=$('vmo').value,cap=Math.max(1,+$('vcap').value||90);
+  const cl=R.clients.filter(c=>c.su===su&&(mo?c.mo===mo:c.mo!=='Retira'));
+  VB=route(cl,su,vover,useQ);const L=VB.list,sinD=L.find(c=>c.name===SIN),rt=L.filter(c=>c.name!==SIN);
+  const tot=L.reduce((s,c)=>({u:s.u+c.u,val:s.val+c.val,m3:s.m3+c.m3}),{u:0,val:0,m3:0}),trucks=rt.reduce((s,c)=>s+Math.ceil(c.m3/cap),0);
+  $('vm').innerHTML=[['Unidades',n0(tot.u),''],['Valorizado',mon(tot.val),''],['Volumen',m3f(tot.m3)+' m³',''],['Camiones estimados',trucks+' × '+cap+' m³',''],['Corredores',rt.length,''],['Sin dirección',sinD?n0(sinD.u)+' u.':'0',sinD?'rojo':'']].map(([l,v,c])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value ${c}">${esc(v)}</div></div>`).join('');
+  const col={};rt.forEach((c,i)=>col[c.name]=COLS[i%COLS.length]);col[SIN]='#d70015';VB.col=col;
+  $('vleg').innerHTML=L.map(c=>`<span><i style="background:${col[c.name]}"></i>${esc(c.name)} · ${m3f(c.m3)} m³</span>`).join('');
+  drawMap();
+  el.innerHTML=L.map(c=>{const isS=c.name===SIN,n=Math.max(1,Math.ceil(c.m3/cap));let st=0;
+    const segs=isS?'':Array.from({length:n},(_,i)=>`<span class="seg"><i style="width:${Math.min(100,Math.max(0,(c.m3-i*cap)/cap*100))}%"></i></span>`).join('');
+    return`<div class="lcard cor" style="--c:${col[c.name]}"><div class="lhead"><div><div class="nm">${esc(c.name)}</div><div class="sub"><span>${c.locs.length} paradas · ${c.locs.reduce((s,l)=>s+l.cl.length,0)} clientes</span>${isS?'<span class="pill bad">Cargar estos clientes en la hoja Clientes de la base</span>':`<span>${n} camión${n>1?'es':''} · ocupación ${pct(c.m3/(n*cap))}</span>`}</div>${segs?`<div class="track">${segs}</div>`:''}</div>
+      <div class="nums"><div><div class="l">Unid.</div><div class="v">${n0(c.u)}</div></div><div><div class="l">Valorizado</div><div class="v">${mon(c.val)}</div></div><div><div class="l">m³</div><div class="v">${m3f(c.m3)}</div></div></div></div>
+      <div class="det"><table><thead><tr><th>Parada / cliente</th><th class="num">Km</th><th class="num">Unid.</th><th class="num">Valorizado</th><th class="num">m³</th><th>Corredor</th></tr></thead><tbody>
+      ${c.locs.map(l=>{st++;return`<tr class="loc"><td>${isS?'':`<span class="stop">${st}</span>`}${esc(cap1(l.loc||'(sin localidad)'))}${l.prov&&l.prov!==l.loc?', '+esc(cap1(l.prov)):''}${l.aprox&&!isS?' <span class="cm">· ubicación aprox.</span>':''}</td><td class="num">${l.km!=null?n0(l.km):'—'}</td><td class="num">${n0(l.u)}</td><td class="num">${mon(l.val)}</td><td class="num">${m3f(l.m3)}</td><td>${isS?'':`<select data-key="${esc(l.key)}" aria-label="Corredor">${VB.names.map(nm=>`<option${nm===c.name?' selected':''}>${esc(nm)}</option>`).join('')}</select>`}</td></tr>`+
+        l.cl.map(k=>`<tr><td>${esc(k.n)} <span class="pill ${sem(k.dmax)}">${k.dmax} d</span>${k.dir?`<div class="cm">${esc(k.dir)}</div>`:''}${k.tr&&!/GUERRINI|PROPIO/i.test(k.tr)?`<div class="cm">🚛 ${esc(k.tr)}</div>`:''}</td><td></td><td class="num">${n0(k.u)}</td><td class="num">${mon(k.val)}</td><td class="num">${m3f(k.m3)}</td><td></td></tr>`).join('')}).join('')}</tbody></table></div></div>`}).join('')||'<p class="empty">No hay entregas con esos filtros.</p>';
+}
+function drawMap(){
+  const s=$('vsvg'),W=s.clientWidth,H=s.clientHeight;if(!W)return;if(!VB){s.innerHTML='';return}
+  const o=VB.origin.ll,pts=[o];VB.list.forEach(c=>c.name!==SIN&&c.locs.forEach(l=>l.ll&&pts.push(l.ll)));
+  let la=[Math.min(...pts.map(p=>p[0]))-1,Math.max(...pts.map(p=>p[0]))+1],lo=[Math.min(...pts.map(p=>p[1]))-1,Math.max(...pts.map(p=>p[1]))+1];
+  const k=Math.cos((la[0]+la[1])/2*Math.PI/180),sx=(lo[1]-lo[0])*k,sy=la[1]-la[0],sc=Math.min((W-40)/sx,(H-40)/sy),ox=(W-sx*sc)/2,oy=(H-sy*sc)/2,P=ll=>[ox+(ll[1]-lo[0])*k*sc,oy+(la[1]-ll[0])*sc];
+  let g='';for(const[nm,ll]of Object.entries(PROV)){if(ll[0]<la[0]||ll[0]>la[1]||ll[1]<lo[0]||ll[1]>lo[1])continue;const[x,y]=P(ll);g+=`<circle cx="${x}" cy="${y}" r="2" fill="#ffffff40"/>${W>500?`<text x="${x+5}" y="${y-5}" fill="#ffffff50" font-size="10">${esc(cap1(nm))}</text>`:''}`}
+  const[Ox,Oy]=P(o);VB.list.forEach(c=>{if(c.name===SIN)return;let d=`M${Ox},${Oy}`;c.locs.forEach(l=>{if(l.ll){const[x,y]=P(l.ll);d+=` L${x},${y}`}});g+=`<path class="route" d="${d}" fill="none" stroke="${VB.col[c.name]}" stroke-width="2.2" stroke-linejoin="round" opacity=".85"/>`});
+  const st=[];VB.list.forEach(c=>c.name!==SIN&&c.locs.forEach(l=>l.ll&&st.push([l,VB.col[c.name]])));const lab=[];
+  st.sort((a,b)=>b[0].m3-a[0].m3).forEach(([l,cl])=>{const[x,y]=P(l.ll),r=3.5+Math.sqrt(l.m3)*1.6;g+=`<circle cx="${x}" cy="${y}" r="${r}" fill="${cl}" stroke="#1d1d1f" stroke-width="1.5"><title>${esc(cap1(l.loc||l.prov)+' · '+m3f(l.m3)+' m³')}</title></circle>`;
+    if(lab.length<(W>500?12:6)&&!lab.some(p=>Math.abs(p[0]-x)<70&&Math.abs(p[1]-y)<15)){lab.push([x,y]);g+=`<text x="${x+r+4}" y="${y+4}" fill="#fff" font-size="11" font-weight="600" paint-order="stroke" stroke="#1d1d1f" stroke-width="3">${esc(cap1(l.loc||l.prov))}</text>`}});
+  g+=`<rect x="${Ox-6}" y="${Oy-6}" width="12" height="12" fill="#0a84ff" transform="rotate(45 ${Ox} ${Oy})"/><text x="${Ox+10}" y="${Oy+16}" fill="#fff" font-size="11" font-weight="700" paint-order="stroke" stroke="#1d1d1f" stroke-width="3">${esc(VB.origin.name)}</text>`;
+  s.innerHTML=g;
+}
+const ro=new ResizeObserver(()=>drawMap());ro.observe($('vmap'));
+
+// ---- importaciones ----
+let iopen=new Set();
+function renderImp(){
+  const el=$('ilist');if(!D.tr){$('im').innerHTML='';el.innerHTML='<p class="empty">Cargá el archivo de TRANSITOS en <b>Carga diaria</b>.</p>';$('icount').textContent='';return}
+  const pend={};(R?.lines||[]).forEach(l=>{if(l.falta>0)pend[l.a]=(pend[l.a]||0)+l.falta});
+  const q=N($('iq').value),via=$('ivia').value;
+  const C=D.tr.cont.filter(c=>(!via||c.via===via)&&(!q||N(c.c+' '+c.bl+' '+c.pr+' '+c.ds+' '+c.it.map(i=>i.a+' '+i.d).join(' ')).includes(q))).map(c=>({...c,fx:c.via==='Bs. As.'?c.ar:(c.fe||c.fc)}));
+  C.sort((a,b)=>(a.fx||'9').localeCompare(b.fx||'9')||(b.q-a.q));
+  const rest={...pend};C.forEach(c=>{c.cubre=0;c.it.forEach(i=>{const x=Math.min(i.q,rest[i.a]||0);rest[i.a]=(rest[i.a]||0)-x;c.cubre+=x})});
+  const s=f=>C.reduce((x,c)=>x+f(c),0),conf=C.filter(c=>c.fc||c.via==='Bs. As.').length;
+  $('im').innerHTML=[['Contenedores',n0(C.length),''],['Unidades en tránsito',n0(s(c=>c.q)),''],['Vía Chile → Mendoza',n0(s(c=>c.via!=='Bs. As.'?c.q:0))+' u.',''],['Vía Bs. As.',n0(s(c=>c.via==='Bs. As.'?c.q:0))+' u.',''],['Con fecha confirmada',`${conf} de ${C.length}`,conf<C.length?'ambar':''],['Cubren pendiente sin stock (por orden de llegada)',n0(s(c=>c.cubre))+' u.','verde']].map(([l,v,c])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value ${c}">${v}</div></div>`).join('');
+  $('icount').textContent=`${C.length} contenedores · ordenados por fecha estimada`;
+  el.innerHTML=C.map(c=>{const isO=iopen.has(c.c);return`<div class="lcard"><div class="lhead" data-c="${esc(c.c)}"><div><div class="nm">${esc(c.c)} <span class="pill blue">${esc(c.via)}</span></div>
+    <div class="sub"><span>${esc(c.pr)}</span><span>${esc(c.ds)}</span><span>BL ${esc(c.bl)}</span><span>Arribo ${c.ar?fd(c.ar):'—'}</span>${c.via!=='Bs. As.'?`<span>Carga ${c.fc?fd(c.fc):esc(c.fcT||'—')}</span><span>Ingreso est. ${c.fe?fd(c.fe):esc(c.feT||'—')}</span>`:''}</div></div>
+    <div class="nums"><div><div class="l">Unid.</div><div class="v">${n0(c.q)}</div></div><div><div class="l">Arts.</div><div class="v">${c.it.length}</div></div><div><div class="l">Cubre pend.</div><div class="v" style="color:${c.cubre?'var(--grn)':'inherit'}">${n0(c.cubre)}</div></div></div></div>
+    ${isO?`<div class="det"><table><thead><tr><th>Artículo</th><th>Descripción</th><th class="num">Cant.</th><th class="num">Pend. sin stock</th></tr></thead><tbody>${c.it.map(i=>`<tr><td>${esc(i.a)}</td><td>${esc(i.d)}</td><td class="num">${n0(i.q)}</td><td class="num">${pend[i.a]?`<span class="pill warn">${n0(pend[i.a])}</span>`:''}</td></tr>`).join('')}</tbody></table></div>`:''}</div>`}).join('')||'<p class="empty">Nada con esa búsqueda.</p>';
+}
+
+// ---- consultar ----
+function renderStock(){
+  const el=$('slist'),q=N($('sq').value);if(!D.fp1&&!D.fp3&&!D.sg){el.innerHTML='<p class="empty">Cargá las fichas de pila y el stock globalizado.</p>';$('scount').textContent='';return}
+  if(q.length<2){el.innerHTML='<p class="empty">Escribí al menos 2 caracteres.</p>';$('scount').textContent='';return}
+  const arts=new Set([...Object.keys(D.fp1?.items||{}),...Object.keys(D.fp3?.items||{})]);const qq=q.replace(/\s/g,'');
+  const res=[...arts].filter(a=>{const i=D.fp1?.items[a]||D.fp3?.items[a];return a===q||N(a+' '+i.p+' '+i.m).replace(/\s/g,'').includes(qq)}).map(a=>[a,(D.fp1?.items[a]?.s||0)+(D.fp3?.items[a]?.s||0)+(D.fp1?.items[a]?.t||0)+(D.fp3?.items[a]?.t||0)]).sort((x,y)=>y[1]-x[1]||x[0]-y[0]).map(x=>x[0]).slice(0,60);
+  const pend={};(R?.lines||[]).forEach(l=>{const p=pend[l.a]||(pend[l.a]={'1':0,'3':0});p[l.su]+=l.q});
+  const arr={};(D.tr?.cont||[]).forEach(c=>c.it.forEach(i=>(arr[i.a]=arr[i.a]||[]).push(`${n0(i.q)} u. · ${c.c} · ${c.via}`)));
+  $('scount').textContent=res.length+' artículos'+(res.length===60?' (primeros 60)':'');
+  el.innerHTML=res.map(a=>{const i1=D.fp1?.items[a],i3=D.fp3?.items[a],i=i1||i3,g=D.sg?.items[a]||{},p=pend[a]||{'1':0,'3':0},v=D.base?.art[a];
+    const cell=(l,v,c)=>`<div><div class="l">${l}</div><div class="v" ${c?`style="color:${c}"`:''}>${v}</div></div>`;
+    return`<div class="lcard"><div class="lhead" style="cursor:default"><div><div class="nm">${esc(a)} · ${esc(i.m)}</div><div class="sub"><span>${esc(i.p)}</span>${i1?.u?`<span>Ubic. ${esc(i1.u)}</span>`:''}${v?`<span>${m3f(v[0]*1000)} dm³ · pallet ${n0(v[1])} · rack ${n0(v[2])}</span>`:''}${(arr[a]||[]).slice(0,3).map(t=>`<span class="pill blue">🚢 ${esc(t)}</span>`).join('')}</div></div>
+      <div class="nums">${cell('FP suc 1',n0(i1?.s))}${cell('Pend. 1',n0(p['1']),p['1']>(i1?.s||0)?'var(--red)':'')}${cell('FP suc 3',n0(i3?.s))}${cell('Pend. 3',n0(p['3']),p['3']>(i3?.s||0)?'var(--red)':'')}${cell('Tránsito',n0((i1?.t||0)+(i3?.t||0)))}${g.ZFLAPLATA!=null?cell('ZF',n0(g.ZFLAPLATA)):''}</div></div></div>`}).join('')||'<p class="empty">Sin resultados.</p>';
+}
+
+// ---- copiar ----
+async function copy(rows,btn){const t=rows.map(r=>r.map(x=>typeof x==='number'?String(x).replace('.',','):String(x??'').replace(/\s+/g,' ')).join('\t')).join('\n');const old=btn.textContent;
+  try{await navigator.clipboard.writeText(t);btn.textContent='✓ Copiado'}catch(e){btn.textContent='No se pudo copiar'}setTimeout(()=>btn.textContent=old,2000)}
+
+// ---- eventos ----
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('.tab');if(!b)return;document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===b));document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='v-'+b.dataset.v));if(b.dataset.v==='viajes')drawMap();window.scrollTo(0,0)});
+$('file').addEventListener('change',e=>{if(e.target.files.length)handle([...e.target.files]);e.target.value=''});
+const dz=$('drop');['dragenter','dragover'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.add('drag')}));['dragleave','drop'].forEach(t=>dz.addEventListener(t,e=>{e.preventDefault();dz.classList.remove('drag')}));
+dz.addEventListener('drop',e=>{if(e.dataTransfer.files.length)handle([...e.dataTransfer.files])});
+$('clear').onclick=async()=>{for(const k of['fp1','fp3','pend','sg','tr']){await DB.del(k);D[k]=undefined}recalc();toast('Datos del día borrados. La base fija se mantiene.')};
+$('clearAll').onclick=async()=>{if($('clearAll').dataset.c!=='1'){$('clearAll').dataset.c='1';$('clearAll').textContent='Tocá de nuevo para confirmar';setTimeout(()=>{$('clearAll').dataset.c='';$('clearAll').textContent='Borrar todo (incluye base)'},3000);return}for(const[k]of KINDS){await DB.del(k);D[k]=undefined}recalc();askBase();toast('Todo borrado.')};
+['pq','psuc','pest','page','pmo'].forEach(id=>$(id).addEventListener('input',()=>{plimit=60;renderPend()}));
+$('psort').addEventListener('click',e=>{const b=e.target.closest('.sort-btn');if(!b||!b.dataset.k)return;psort=b.dataset.k;document.querySelectorAll('#psort .sort-btn[data-k]').forEach(x=>x.classList.toggle('active',x===b));renderPend()});
+$('plist').addEventListener('click',e=>{if(e.target.id==='pmore'){plimit+=100;renderPend();return}const h=e.target.closest('.lhead');if(!h)return;const k=h.dataset.k;open.has(k)?open.delete(k):open.add(k);renderPend()});
+$('pcopy').onclick=e=>copy([['Cliente','Suc','Flete','Transporte','Artículo','Medida','Factura','Fecha','Días','Pendiente','Stock suc','Entregable','Estado','Valorizado','Coment. logística','Coment. comercial'],...pFilter().flatMap(c=>c.ls.map(l=>[c.cl,c.su,c.mo,c.tr,l.a,l.m,l.fa,fd(l.f),l.dias,l.q,l.st??'',l.pos,l.est,Math.round(l.va),l.cg,l.cc]))],e.target);
+['vsuc','vbase','vmo'].forEach(id=>$(id).addEventListener('input',renderViajes));
+$('vcap').addEventListener('input',()=>{ls.set('tms_cap',+$('vcap').value||90);renderViajes()});
+$('vlist').addEventListener('change',e=>{const k=e.target.dataset.key;if(!k)return;vover[k]=e.target.value;ls.set('tms_over',vover);renderViajes()});
+$('vcopy').onclick=e=>{if(!VB)return;const t=[['Corredor','Parada','Localidad','Provincia','Km','Cliente','Días','Unidades','Valorizado','m3']];VB.list.forEach(c=>c.locs.forEach((l,i)=>l.cl.forEach(k=>t.push([c.name,i+1,l.loc,l.prov,l.km!=null?Math.round(l.km):'',k.n,k.dmax,k.u,Math.round(k.val),+k.m3.toFixed(2)]))));copy(t,e.target)};
+['iq','ivia'].forEach(id=>$(id).addEventListener('input',renderImp));
+$('ilist').addEventListener('click',e=>{const h=e.target.closest('.lhead');if(!h)return;const k=h.dataset.c;iopen.has(k)?iopen.delete(k):iopen.add(k);renderImp()});
+let st;$('sq').addEventListener('input',()=>{clearTimeout(st);st=setTimeout(renderStock,200)});
+$('bfile').addEventListener('change',e=>{if(e.target.files.length)handle([...e.target.files],$('bprog'));e.target.value=''});
+const bz=$('bdrop');['dragenter','dragover'].forEach(t=>bz.addEventListener(t,e=>{e.preventDefault();bz.classList.add('drag')}));['dragleave','drop'].forEach(t=>bz.addEventListener(t,e=>{e.preventDefault();bz.classList.remove('drag')}));
+bz.addEventListener('drop',e=>{if(e.dataTransfer.files.length)handle([...e.dataTransfer.files],$('bprog'))});
+$('bskip').onclick=()=>$('baseModal').classList.remove('show');
+init();
+}
+</script>
+</body>
+</html>
