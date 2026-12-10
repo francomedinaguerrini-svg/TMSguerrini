@@ -97,7 +97,8 @@ td select{min-height:32px;font-size:12px;padding:4px 22px 4px 6px;flex:none;max-
 .mbox{background:var(--card);border-radius:16px;max-width:480px;width:100%;padding:22px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .mbox h3{font-size:18px;margin-bottom:6px}.mbox p{color:var(--mut);font-size:13px;margin-bottom:14px}
 .mbox .upload-zone{margin-bottom:10px}
-.arm{display:grid;grid-template-columns:minmax(0,340px) minmax(0,1fr);gap:12px;padding:12px}
+#v-armar{max-width:none}.arm{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:10px;padding:10px}
+.atools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}.atools select,.atools input{flex:0 1 auto;min-height:34px;font-size:13px;padding:4px 26px 4px 8px}.atools input{padding:4px 8px;flex:1 1 160px}
 .clist{max-height:calc(100vh - 220px);overflow:auto;padding-right:2px}
 .citem{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:6px;cursor:pointer}
 .citem.sel{border-color:var(--blue);box-shadow:0 0 0 2px rgba(0,113,227,.2)}
@@ -110,9 +111,9 @@ td select{min-height:32px;font-size:12px;padding:4px 22px 4px 6px;flex:none;max-
 tr.add td{background:var(--grnbg)}
 .cpos{background:#eaf3ff!important}.cent{background:#e9f8ee!important}.cdis{background:#fff6e5!important}
 :root[data-theme=dark] .cpos{background:#0d2238!important}:root[data-theme=dark] .cent{background:#0f2a18!important}:root[data-theme=dark] .cdis{background:#33240c!important}
-.atab td,.atab th{padding:5px 8px;white-space:nowrap}.atab td{vertical-align:middle}.atab .art b{margin-right:6px}.atab .art .cm{display:inline;font-size:12px}
+.atab{font-size:12px}.atab td,.atab th{padding:4px 6px;white-space:nowrap}.atab td{vertical-align:middle}.atab .art b{margin-right:6px}.atab .art .cm{display:inline;font-size:12px}
 .atab th.cpos,.atab th.cent,.atab th.cdis{color:var(--ink)}
-.atab .qty{min-height:30px!important;padding:2px 6px!important;width:64px}tr.sinsaldo td{opacity:.55}
+.atab .qty{min-height:28px!important;padding:2px 4px!important;width:54px;font-size:14px!important}tr.sinsaldo td{opacity:.55}
 @media(max-width:860px){.arm{grid-template-columns:1fr}.clist{max-height:none}.sumbar{top:86px}}
 </style>
 </head>
@@ -528,7 +529,7 @@ const ro=new ResizeObserver(()=>drawMap());ro.observe($('vmap'));
 
 
 // ---- armar viaje ----
-let VJ=ls.get('tms_viajes',{}),ASEL=null,EDIT=null,alimit=80;
+let VJ=ls.get('tms_viajes',{}),ASEL=null,EDIT=null,alimit=80;const AF={sort:'va',rod:'',anio:'',q:''};
 const lk=l=>l.fa+'|'+l.a;
 const ckey=(c,s)=>(D.env?.lines[0]?.via||'')+'|'+c+'|'+s;
 const lvol=l=>{let v=l.vol;if(!(v>0)||(l.ev&&v>3*l.ev))v=l.ev;return v||0};
@@ -560,16 +561,24 @@ function renderEditor(){
   if(!EDIT||EDIT.ck!==ck){EDIT={ck,q:{},fecha:saved?.fecha||nextBiz()};for(const l of c.ls)EDIT.q[lk(l)]=saved?(saved.q[lk(l)]??0):l.en}
   const S=planSums();
   const rows=c.ls.map(l=>{const own=EDIT.q[lk(l)]||0,saldo=stk(l)-((S[l.a+'|'+l.su]||0)-(own-l.en)),disp=Math.max(0,Math.min(l.q,l.en+saldo));return{l,own,saldo,disp}});
-  rows.sort((a,b)=>b.l.va-a.l.va||b.disp*b.l.vu-a.disp*a.l.vu);const asig=rows.filter(r=>r.l.en>0),otras=rows.filter(r=>!(r.l.en>0)&&(r.disp>0||r.own>0)),sin=rows.filter(r=>!(r.l.en>0)&&!(r.disp>0)&&!(r.own>0));
+  const rod=l=>{const m=String(l.m).match(/R\s?(\d+(?:[.,]\d)?)/i);return m?parseFloat(m[1].replace(',','.')):0};
+  const rods=[...new Set(c.ls.map(rod).filter(Boolean))].sort((a,b)=>a-b),anios=[...new Set(c.ls.map(l=>(l.f||'').slice(0,4)).filter(Boolean))].sort();
+  const fq=N(AF.q);let rs=rows.filter(r=>(!AF.rod||rod(r.l)===+AF.rod)&&(!AF.anio||(r.l.f||'').startsWith(AF.anio))&&(!fq||N(r.l.a+' '+r.l.m+' '+r.l.pr+' '+r.l.fa).includes(fq)));
+  const K={va:(a,b)=>b.l.va-a.l.va||b.disp*b.l.vu-a.disp*a.l.vu,fa:(a,b)=>(+a.l.fa||0)-(+b.l.fa||0),fecha:(a,b)=>(a.l.f||'').localeCompare(b.l.f||''),rod:(a,b)=>rod(a.l)-rod(b.l)||String(a.l.m).localeCompare(String(b.l.m)),art:(a,b)=>String(a.l.a).localeCompare(String(b.l.a)),marca:(a,b)=>String(a.l.pr).localeCompare(String(b.l.pr))||String(a.l.m).localeCompare(String(b.l.m))};
+  rs.sort(K[AF.sort]||K.va);rows.length=0;rows.push(...rs);const asig=rows.filter(r=>r.l.en>0),otras=rows.filter(r=>!(r.l.en>0)&&(r.disp>0||r.own>0)),sin=rows.filter(r=>!(r.l.en>0)&&!(r.disp>0)&&!(r.own>0));
   const sisVal=c.ls.reduce((s,l)=>s+l.va,0),sisU=c.ls.reduce((s,l)=>s+l.en,0);
-  const tr=(r,kind)=>{const l=r.l,chg=r.own!==l.en,over=r.own>Math.max(r.disp,0)&&r.own>0;return`<tr class="${kind==='add'&&r.own>0?'add':''}${kind==='sin'?' sinsaldo':''}"><td>${esc(l.fa)}</td><td>${fd(l.f)}</td><td class="art"><b>${esc(l.a)}</b><span class="cm">${esc(l.m)}</span></td><td class="num" style="${l.su==='1'?'font-weight:700':'color:var(--mut)'}">${n0(l.s1)}</td><td class="num" style="${l.su==='3'?'font-weight:700':'color:var(--mut)'}">${n0(l.s3)}</td><td class="num">${n0(l.q)}</td><td class="num cpos">${n0(l.pos)}</td><td class="num cent"><b>${n0(l.en)}</b></td><td class="num cdis" ${r.disp<l.q?`title="Saldo ${n0(Math.max(0,r.saldo))}"`:''}><b>${n0(r.disp)}</b>${r.disp<l.q?' <span class="cm">(saldo)</span>':''}</td>
-    <td class="num">${kind==='sin'?'—':`<input type="number" class="qty${over?' over':chg?' chg':''}" min="0" max="${Math.max(r.disp,r.own)}" step="1" value="${r.own}" data-lk="${esc(lk(l))}" aria-label="Cantidad ${esc(l.a)}">`}</td><td class="num" title="${mon(l.vu)} c/u">${mon(r.own*l.vu)}</td><td class="num">${m3f(r.own*lvol(l))}</td><td class="cm">${esc(vend(l))}</td></tr>`};
-  const head='<thead><tr><th>Factura</th><th>Fecha fact.</th><th>Artículo</th><th class="num">Sal. CC</th><th class="num">Sal. BA</th><th class="num">Pend.</th><th class="num cpos">Posible</th><th class="num cent">Entrega sist.</th><th class="num cdis">Disponible</th><th class="num">Cantidad</th><th class="num">Valorizado</th><th class="num">m³</th><th>Vendedor</th></tr></thead>';
+  const tr=(r,kind)=>{const l=r.l,chg=r.own!==l.en,over=r.own>Math.max(r.disp,0)&&r.own>0;return`<tr class="${kind==='add'&&r.own>0?'add':''}${kind==='sin'?' sinsaldo':''}"><td>${esc(l.fa)} <span class="cm">${fd(l.f)}</span></td><td class="art"><b>${esc(l.a)}</b><span class="cm">${esc(l.m)}</span></td><td class="num" style="${l.su==='1'?'font-weight:700':'color:var(--mut)'}">${n0(l.s1)}</td><td class="num" style="${l.su==='3'?'font-weight:700':'color:var(--mut)'}">${n0(l.s3)}</td><td class="num">${n0(l.q)}</td><td class="num cpos">${n0(l.pos)}</td><td class="num cent"><b>${n0(l.en)}</b></td><td class="num cdis" ${r.disp<l.q?`title="Saldo ${n0(Math.max(0,r.saldo))}"`:''}><b>${n0(r.disp)}</b>${r.disp<l.q?' <span class="cm">(saldo)</span>':''}</td>
+    <td class="num">${kind==='sin'?'—':`<input type="number" class="qty${over?' over':chg?' chg':''}" min="0" max="${Math.max(r.disp,r.own)}" step="1" value="${r.own}" data-lk="${esc(lk(l))}" aria-label="Cantidad ${esc(l.a)}">`}</td><td class="num" title="${mon(l.vu)} c/u">${mon(r.own*l.vu)}</td><td class="num">${m3f(r.own*lvol(l))}</td><td class="cm" title="${esc(vend(l))}">${esc(vend(l).split(',')[0])}</td></tr>`};
+  const head='<thead><tr><th>Factura · fecha</th><th>Artículo</th><th class="num">Sal. CC</th><th class="num">Sal. BA</th><th class="num">Pend.</th><th class="num cpos">Posible</th><th class="num cent">Entrega sist.</th><th class="num cdis">Disponible</th><th class="num">Cantidad</th><th class="num">Valorizado</th><th class="num">m³</th><th>Vendedor</th></tr></thead>';
   box.innerHTML=`<div class="lcard" style="padding:12px;margin-bottom:10px"><div class="nm" style="font-size:16px;font-weight:600">${esc(c.cl)} <span class="pill blue">Suc ${esc(c.su)}</span> <span class="pill">${esc(c.fl)}</span> ${saved?`<span class="pill ${saved.mod?'warn':'ok'}">${saved.mod?'Modificado':'Confirmado'} ${new Date(saved.at).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</span>`:''}</div>
     <div class="count" style="padding:4px 0 0">${esc([c.ca,c.loc,c.pv].filter(x=>x&&x!=='.').join(' · '))} · Viaje ${esc(D.env.lines[0]?.via||'')}</div></div>
     <div class="sumbar" id="asum"></div>
-    <div class="lcard"><div class="lhead" style="cursor:default"><div><div class="nm">1 · Asignado por el sistema</div><div class="sub">${asig.length} líneas · ${n0(sisU)} u. · ${mon(sisVal)}</div></div></div><div class="det"><table class="atab">${head}<tbody>${asig.map(r=>tr(r,'asig')).join('')||'<tr><td colspan="13" class="cm">El sistema no le asignó nada.</td></tr>'}</tbody></table></div></div>
-    <div class="lcard"><div class="lhead" style="cursor:default"><div><div class="nm">2 · Otras líneas con saldo para cambiar</div><div class="sub">Disponible = lo menor entre el pendiente y el saldo de la sucursal que factura (suc 1 → Sal. CC, suc 3 → Sal. BA; en negrita).</div></div></div><div class="det"><table class="atab">${head}<tbody>${otras.map(r=>tr(r,'add')).join('')||'<tr><td colspan="13" class="cm">No hay otras líneas con saldo.</td></tr>'}</tbody></table></div></div>
+    <div class="atools"><span class="count" style="padding:0">Ordenar:</span>${[['va','Valorizado'],['fa','Factura'],['fecha','Fecha fact.'],['rod','Rodado'],['marca','Marca'],['art','Artículo']].map(([k,t])=>`<button class="sort-btn${AF.sort===k?' active':''}" data-as="${k}" type="button">${t}</button>`).join('')}
+      <select id="arod" aria-label="Rodado"><option value="">Todo rodado</option>${rods.map(r=>`<option${String(r)===AF.rod?' selected':''} value="${r}">R${String(r).replace('.',',')}</option>`).join('')}</select>
+      <select id="aanio" aria-label="Año de factura"><option value="">Todo año</option>${anios.map(a=>`<option${a===AF.anio?' selected':''}>${a}</option>`).join('')}</select>
+      <input type="search" id="aql" placeholder="Filtrar artículo, medida, marca o factura" value="${esc(AF.q)}"></div>
+    <div class="lcard"><div class="lhead" style="cursor:default"><div><div class="nm">1 · Asignado por el sistema</div><div class="sub">${asig.length} líneas · ${n0(sisU)} u. · ${mon(sisVal)}</div></div></div><div class="det"><table class="atab">${head}<tbody>${asig.map(r=>tr(r,'asig')).join('')||'<tr><td colspan="12" class="cm">El sistema no le asignó nada.</td></tr>'}</tbody></table></div></div>
+    <div class="lcard"><div class="lhead" style="cursor:default"><div><div class="nm">2 · Otras líneas con saldo para cambiar</div><div class="sub">Disponible = lo menor entre el pendiente y el saldo de la sucursal que factura (suc 1 → Sal. CC, suc 3 → Sal. BA; en negrita).</div></div></div><div class="det"><table class="atab">${head}<tbody>${otras.map(r=>tr(r,'add')).join('')||'<tr><td colspan="12" class="cm">No hay otras líneas con saldo.</td></tr>'}</tbody></table></div></div>
     ${sin.length?`<details class="lcard" style="padding:0"><summary class="count" style="padding:12px;cursor:pointer">${sin.length} líneas pendientes sin saldo (no se pueden sumar)</summary><div class="det"><table class="atab">${head}<tbody>${sin.map(r=>tr(r,'sin')).join('')}</tbody></table></div></details>`:''}
     <div class="btnrow" style="padding:4px 0 90px"><button class="btn" id="aconf" type="button">Confirmar viaje</button><button class="btn sec2" id="areset" type="button">Volver a lo del sistema</button><button class="btn" id="axls" type="button" style="background:var(--grn)">📤 Excel para el cliente</button><button class="btn sec2" id="acopy" type="button">📋 Copiar planilla</button>${saved?'<button class="btn del" id="adel" type="button">Quitar confirmación</button>':''}</div>`;
   sumbar(c,sisVal,sisU);
@@ -607,11 +616,12 @@ function excelCliente(c){
   const name='Envio_'+c.cl.replace(/[^A-Za-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)+'_'+(EDIT.fecha||dkey(today()))+'.xlsx';
   try{XLSX.writeFile(wb,name);toast('📤 Descargado '+name)}catch(e){toast('No se pudo descargar en esta vista. Abrilo desde GitHub.')}
 }
-$('alist').addEventListener('click',e=>{if(e.target.id==='amore'){alimit+=100;renderArmar();return}const it=e.target.closest('.citem');if(!it)return;ASEL=it.dataset.c;EDIT=null;renderArmar();if(innerWidth<860)$('aed').scrollIntoView({behavior:'smooth'})});
+$('alist').addEventListener('click',e=>{if(e.target.id==='amore'){alimit+=100;renderArmar();return}const it=e.target.closest('.citem');if(!it)return;ASEL=it.dataset.c;EDIT=null;AF.rod='';AF.anio='';AF.q='';renderArmar();if(innerWidth<860)$('aed').scrollIntoView({behavior:'smooth'})});
 ['aq','asuc','afl','aver'].forEach(id=>$(id).addEventListener('input',()=>{alimit=80;renderArmar()}));
 $('aed').addEventListener('input',e=>{if(e.target.classList.contains('qty')){EDIT.q[e.target.dataset.lk]=Math.max(0,Math.round(+e.target.value||0));const c=aClients().find(x=>x.cl+'|'+x.su===ASEL);sumbar(c,c.ls.reduce((s,l)=>s+l.va,0),c.ls.reduce((s,l)=>s+l.en,0))}if(e.target.id==='afecha')EDIT.fecha=e.target.value});
-$('aed').addEventListener('change',e=>{if(e.target.classList.contains('qty'))renderEditor()});
-$('aed').addEventListener('click',e=>{const id=e.target.id;const c=aClients().find(x=>x.cl+'|'+x.su===ASEL);if(!c)return;
+$('aed').addEventListener('change',e=>{if(e.target.classList.contains('qty'))renderEditor();if(e.target.id==='arod'){AF.rod=e.target.value;renderEditor()}if(e.target.id==='aanio'){AF.anio=e.target.value;renderEditor()}});
+let aqt;$('aed').addEventListener('input',e=>{if(e.target.id==='aql'){clearTimeout(aqt);const v=e.target.value;aqt=setTimeout(()=>{AF.q=v;renderEditor();const i=$('aql');i.focus();i.setSelectionRange(v.length,v.length)},250)}});
+$('aed').addEventListener('click',e=>{const sb=e.target.closest('[data-as]');if(sb){AF.sort=sb.dataset.as;renderEditor();return}const id=e.target.id;const c=aClients().find(x=>x.cl+'|'+x.su===ASEL);if(!c)return;
   if(id==='aconf'){const mod=c.ls.some(l=>(EDIT.q[lk(l)]||0)!==l.en);const t=(()=>{let u=0,val=0,m3=0;c.ls.forEach(l=>{const x=EDIT.q[lk(l)]||0;u+=x;val+=x*l.vu;m3+=x*lvol(l)});return{u,val,m3}})();
     VJ[EDIT.ck]={cl:c.cl,su:c.su,via:D.env.lines[0]?.via||'',fecha:EDIT.fecha,q:{...EDIT.q},mod,at:Date.now(),...t,sis:c.ls.reduce((s,l)=>s+l.va,0)};ls.set('tms_viajes',VJ);EDIT=null;renderArmar();renderViajes();toast('✓ Viaje confirmado: '+c.cl)}
   if(id==='axls'){excelCliente(c);return}
