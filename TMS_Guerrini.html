@@ -79,6 +79,11 @@ td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 .toast.show{opacity:1}
 .alert{margin:12px 12px 0;padding:10px 12px;border-radius:10px;background:var(--ambbg);color:var(--amb);font-size:13px}
 .alert.red{background:var(--redbg);color:var(--red)}.alert.ok{background:var(--grnbg);color:var(--grn)}.alert a{color:inherit;font-weight:700}
+.ih{padding:14px 14px 0;font-size:16px;font-weight:600}.ih small{font-size:12px;font-weight:400;color:var(--mut)}
+#v-inf .metrics{padding-top:8px}#v-inf .metric{padding:10px 12px}#v-inf .metric-value{font-size:22px}
+.iseg{display:flex;gap:6px;flex-wrap:wrap;padding:18px 14px 4px;border-top:1px solid var(--line);margin-top:14px;position:sticky;top:0;z-index:5;background:var(--bg)}
+.iseg button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:18px;padding:7px 14px;font:inherit;font-size:13px;cursor:pointer}.iseg button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ipane{display:none}.ipane.on{display:block}
 .pill.bq{background:var(--redbg);color:var(--red)}
 /* viajes */
 .vtop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:8px;padding:12px 12px 0}
@@ -892,8 +897,8 @@ svg.leaflet-image-layer.leaflet-interactive path {
   <div class="list" id="clist2" style="padding-top:12px"></div>
 </section>
 <section class="view" id="v-inf">
-  <div id="i24"></div>
-  <h2 style="padding:14px 14px 0;font-size:17px">📊 Informe 48 hs · Autorizaciones vs salidas</h2>
+  <div id="i24k"></div>
+  <h2 class="ih">📊 Informe 48 hs · Autorizaciones vs salidas</h2>
   <div class="filters">
     <label class="count" style="display:flex;flex-direction:column;gap:2px;padding:0;flex:1 1 180px">Fecha de autorización<select id="ibase"></select></label>
     <label class="count" style="display:flex;flex-direction:column;gap:2px;padding:0;flex:1 1 180px">Salidas al (control 48 hs)<select id="icmp"></select></label>
@@ -902,8 +907,11 @@ svg.leaflet-image-layer.leaflet-interactive path {
   </div>
   <div id="iAlert"></div>
   <div class="metrics" id="im2"></div>
-  <div class="list" id="ilist2" style="padding-top:12px"></div>
-  <div id="ibloq"></div>
+  <div id="ibqk"></div>
+  <div class="iseg" id="iseg" role="tablist"></div>
+  <div id="i24" class="ipane"></div>
+  <div class="list ipane" id="ilist2" style="padding-top:12px"></div>
+  <div id="ibloq" class="ipane"></div>
 </section>
 <section class="view" id="v-imp">
   <div class="metrics" id="im"></div>
@@ -2175,15 +2183,15 @@ $('bqX').onclick=()=>$('bqModal').classList.remove('show');
 $('plist').addEventListener('click',e=>{const a=e.target.closest('[data-bqon],[data-bqoff]');if(!a)return;e.stopPropagation();const k=a.dataset.bqon||a.dataset.bqoff,i=k.lastIndexOf('|');a.dataset.bqon?bqOpen(k.slice(0,i),k.slice(i+1)):bqOff(k.slice(0,i),k.slice(i+1))},true);
 function bqRows(){return Object.values(BLQ).map(b=>{const n=cliNow(b.cl,b.su);return{...b,hoy:n.n?n:null,dias:diasDesde(b.desde)}}).sort((a,b)=>(b.hoy?.va??b.va)-(a.hoy?.va??a.va))}
 function renderBloq(){const el=$('ibloq');if(!el)return;const B=bqRows();
-  if(!B.length&&!BLOG.length){el.innerHTML='';return}
+  if(!B.length&&!BLOG.length){el.innerHTML='';$('ibqk').innerHTML='';renderSeg();return}
   const tv=B.reduce((s,b)=>s+(b.hoy?b.hoy.va:b.va),0),tu=B.reduce((s,b)=>s+(b.hoy?b.hoy.u:b.u),0),tm=B.reduce((s,b)=>s+(b.hoy?b.hoy.m3:b.m3),0),tp=B.reduce((s,b)=>s+(b.hoy?b.hoy.pval:b.pval),0);
-  el.innerHTML=`<h2 style="padding:18px 14px 0;font-size:17px">🚫 Clientes autorizados que no quieren recibir</h2>
-  <div class="filters"><button class="btn" id="bqxls" type="button" style="background:var(--grn)">📤 Excel para gerencia</button></div>
-  <div class="metrics">${[['Clientes',B.length],['Autorizado sin entregar',mon(tv),`${n0(tu)} u.`],['Volumen',m3f(tm)+' m³'],['Pendiente total de esos clientes',mon(tp)]].map(([l,v,s])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value${l==='Clientes'&&v?' rojo':''}">${v}</div>${s?`<div class="metric-sub">${s}</div>`:''}</div>`).join('')}</div>
-  <div class="list" style="padding-top:12px"><div class="lcard"><div class="det"><table class="atab"><thead><tr><th>Cliente</th><th>Suc</th><th>Flete</th><th>Localidad</th><th>Desde</th><th class="num">Días</th><th>Motivo</th><th>Detalle</th><th class="num">Autorizado u.</th><th class="num">Autorizado $</th><th class="num">m³</th><th class="num">Pendiente total $</th><th></th></tr></thead><tbody>
+  $('ibqk').innerHTML=`<h2 class="ih" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">🚫 Autorizados que no quieren recibir <button class="btn" id="bqxls" type="button" style="background:var(--grn);min-height:32px;padding:4px 12px;font-size:13px">📤 Excel para gerencia</button></h2>
+  <div class="metrics">${[['Clientes',B.length],['Autorizado sin entregar',mon(tv),`${n0(tu)} u.`],['Volumen',m3f(tm)+' m³'],['Pendiente total de esos clientes',mon(tp)]].map(([l,v,s])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value${l==='Clientes'&&v?' rojo':''}">${v}</div>${s?`<div class="metric-sub">${s}</div>`:''}</div>`).join('')}</div>`;
+  el.innerHTML=`<div class="list" style="padding-top:8px"><div class="lcard"><div class="det"><table class="atab"><thead><tr><th>Cliente</th><th>Suc</th><th>Flete</th><th>Localidad</th><th>Desde</th><th class="num">Días</th><th>Motivo</th><th>Detalle</th><th class="num">Autorizado u.</th><th class="num">Autorizado $</th><th class="num">m³</th><th class="num">Pendiente total $</th><th></th></tr></thead><tbody>
   ${B.map(b=>{const h=b.hoy||b;return`<tr><td><a href="#" data-open="${esc(b.cl+'|'+b.su)}"><b>${esc(b.cl)}</b></a></td><td>${esc(b.su)}</td><td>${esc(b.fl)}</td><td>${esc(cap1(b.loc))}</td><td>${fd(b.desde)}</td><td class="num"><span class="pill ${b.dias>7?'bad':b.dias>2?'warn':''}">${b.dias}</span></td><td>${esc(b.motivo)}</td><td class="cm" style="white-space:normal;max-width:220px">${esc(b.det||'')}</td><td class="num">${n0(h.u)}</td><td class="num">${mon(h.va)}</td><td class="num">${m3f(h.m3)}</td><td class="num">${mon(h.pval)}</td><td><button class="sort-btn" data-bqoff2="${esc(bk(b.cl,b.su))}" type="button">Desbloquear</button></td></tr>`}).join('')||'<tr><td colspan="13" class="cm">Ningún cliente bloqueado ahora.</td></tr>'}</tbody></table></div></div>
   ${BLOG.length?`<details class="lcard" style="padding:0"><summary class="count" style="padding:12px;cursor:pointer">Historial: ${BLOG.length} desbloqueado${BLOG.length>1?'s':''}</summary><div class="det"><table class="atab"><thead><tr><th>Cliente</th><th>Suc</th><th>Desde</th><th>Hasta</th><th class="num">Días</th><th>Motivo</th><th>Detalle</th><th class="num">Autorizado $ al bloquear</th></tr></thead><tbody>${BLOG.slice().reverse().map(b=>`<tr><td>${esc(b.cl)}</td><td>${esc(b.su)}</td><td>${fd(b.desde)}</td><td>${fd(b.hasta)}</td><td class="num">${Math.round((fromKey(b.hasta)-fromKey(b.desde))/864e5)}</td><td>${esc(b.motivo)}</td><td class="cm">${esc(b.det||'')}</td><td class="num">${mon(b.va)}</td></tr>`).join('')}</tbody></table></div></details>`:''}
-  <p class="count" style="padding:8px 2px">Autorizado = Entrega del LstEnvios cargado (si el cliente ya no figura, se muestra lo que tenía al bloquearlo).</p></div>`}
+  <p class="count" style="padding:8px 2px">Autorizado = Entrega del LstEnvios cargado (si el cliente ya no figura, se muestra lo que tenía al bloquearlo).</p></div>`;renderSeg()}
+$('ibqk').addEventListener('click',e=>{if(e.target.id==='bqxls')excelBloq()});
 $('ibloq').addEventListener('click',e=>{const o=e.target.closest('[data-bqoff2]');if(o){const k=o.dataset.bqoff2,i=k.lastIndexOf('|');bqOff(k.slice(0,i),k.slice(i+1));return}
   const op=e.target.closest('[data-open]');if(op){e.preventDefault();ASEL=op.dataset.open;EDIT=null;const i=ASEL.lastIndexOf('|');$('asuc').value=ASEL.slice(i+1);document.querySelector('.tab[data-v=armar]').click();renderArmar();return}
   if(e.target.id==='bqxls')excelBloq()});
@@ -2276,14 +2284,19 @@ function ctrlAlerts(){let h='';const p=(s,a)=>a?s/a:0;
   if(CTRL.c24){const T=CTRL.c24.r.tot,F=CTRL.c24.r.rows.filter(x=>x.s<x.a);h+=`<div class="alert">⏰ <b>Queda 1 día</b> para cumplir las 48 hs de lo autorizado el ${fd(CTRL.c24.base)}: salió el <b>${pct(p(T.s,T.a))}</b> (${n0(T.s)} de ${n0(T.a)} u.). Faltan ${n0(T.a-T.s)} u. · ${mon(T.va-T.vs)} en ${F.length} cliente${F.length!==1?'s':''}. <a href="#" data-goinf="24">Ver detalle</a></div>`}
   if(CTRL.c48){const T=CTRL.c48.r.tot;h+=`<div class="alert ok">📊 Ya pasaron las 48 hs de lo autorizado el ${fd(CTRL.c48.base)}: cumplimiento <b>${pct(p(T.s,T.a))}</b>. <a href="#" data-goinf="48">Sacar el informe para gerencia</a></div>`}
   return h}
-function goInf(k){if(k==='48'&&CTRL.c48)INFSEL={...CTRL.c48};document.querySelector('.tab[data-v=inf]').click();renderInf().then(()=>{const el=k==='24'?$('i24'):$('ilist2');el&&el.scrollIntoView({behavior:'smooth'})})}
+function goInf(k){if(k==='48'&&CTRL.c48)INFSEL={...CTRL.c48};document.querySelector('.tab[data-v=inf]').click();renderInf().then(()=>{ISEG=k;renderSeg();window.scrollTo(0,0)})}
 document.addEventListener('click',e=>{const a=e.target.closest('[data-goinf]');if(a){e.preventDefault();goInf(a.dataset.goinf)}});
 function vjOf(cl,su){return Object.values(VJ).find(v=>v.cl===cl&&v.su===su)}
-function renderI24(){const el=$('i24');if(!CTRL.c24){el.innerHTML='';return}const{r,base,cmp}=CTRL.c24,T=r.tot,p=(s,a)=>a?s/a:0,F=r.rows.filter(x=>x.s<x.a).sort((a,b)=>(b.va-b.vs)-(a.va-a.vs));
-  el.innerHTML=`<h2 style="padding:14px 14px 0;font-size:17px">⏰ Control 24 hs · queda 1 día</h2><p class="count" style="padding:2px 14px 0">Autorizado el ${fd(base)} · salidas al ${fd(cmp)}. Lo que falta tiene que salir antes del control de 48 hs.</p>
-  <div class="metrics">${[['Salió en 24 hs',pct(p(T.s,T.a)),p(T.s,T.a)>=0.8?'verde':p(T.s,T.a)>=0.4?'ambar':'rojo',`${n0(T.s)} de ${n0(T.a)} u.`],['Falta salir',n0(T.a-T.s)+' u.','',mon(T.va-T.vs)],['Clientes con faltante',F.length,F.length?'rojo':'',`de ${r.rows.length}`],['No quieren recibir',F.filter(x=>isB(x.cl,x.su)).length,'','dentro del faltante']].map(([l,v,c,s])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value ${c}">${v}</div><div class="metric-sub">${s}</div></div>`).join('')}</div>
-  ${F.length?`<details class="lcard" style="margin:12px;padding:0" open><summary class="count" style="padding:12px;cursor:pointer">${F.length} clientes con faltante, de mayor a menor importe</summary><div class="det"><table class="atab"><thead><tr><th>Cliente</th><th>Suc</th><th>Flete</th><th class="num">Autorizado</th><th class="num">Salió</th><th class="num">Falta</th><th class="num">%</th><th class="num">Falta $</th><th>Estado</th></tr></thead><tbody>
-  ${F.map(x=>{const b=BLQ[bk(x.cl,x.su)],v=vjOf(x.cl,x.su);return`<tr><td><b>${esc(x.cl)}</b></td><td>${esc(x.su)}</td><td>${esc(x.fl||'')}</td><td class="num">${n0(x.a)}</td><td class="num">${n0(x.s)}</td><td class="num"><b>${n0(x.a-x.s)}</b></td><td class="num"><span class="pill ${p(x.s,x.a)>=0.8?'ok':p(x.s,x.a)>=0.4?'warn':'bad'}">${pct(p(x.s,x.a))}</span></td><td class="num">${mon(x.va-x.vs)}</td><td>${b?`<span class="pill bq">🚫 ${esc(b.motivo)}</span>`:v?`<span class="pill ok">✅ Viaje ${fd(v.fecha)}</span>`:'<span class="pill warn">Sin viaje</span>'}</td></tr>`}).join('')}</tbody></table></div></details>`:''}`}
+function renderI24(){const el=$('i24'),k=$('i24k');if(!CTRL.c24){el.innerHTML='';k.innerHTML='';renderSeg();return}const{r,base,cmp}=CTRL.c24,T=r.tot,p=(s,a)=>a?s/a:0,F=r.rows.filter(x=>x.s<x.a).sort((a,b)=>(b.va-b.vs)-(a.va-a.vs));
+  k.innerHTML=`<h2 class="ih">⏰ Control 24 hs · queda 1 día <small>autorizado el ${fd(base)} · salidas al ${fd(cmp)}</small></h2>
+  <div class="metrics">${[['Salió en 24 hs',pct(p(T.s,T.a)),p(T.s,T.a)>=0.8?'verde':p(T.s,T.a)>=0.4?'ambar':'rojo',`${n0(T.s)} de ${n0(T.a)} u.`],['Falta salir',n0(T.a-T.s)+' u.','',mon(T.va-T.vs)],['Clientes con faltante',F.length,F.length?'rojo':'',`de ${r.rows.length}`],['Faltante sin viaje',F.filter(x=>!isB(x.cl,x.su)&&!vjOf(x.cl,x.su)).length,'','clientes']].map(([l,v,c,s])=>`<div class="metric"><div class="metric-label">${l}</div><div class="metric-value ${c}">${v}</div><div class="metric-sub">${s}</div></div>`).join('')}</div>`;
+  el.innerHTML=F.length?`<div class="list" style="padding-top:8px"><div class="lcard"><div class="det"><table class="atab"><thead><tr><th>Cliente</th><th>Suc</th><th>Flete</th><th class="num">Autorizado</th><th class="num">Salió</th><th class="num">Falta</th><th class="num">%</th><th class="num">Falta $</th><th>Estado</th></tr></thead><tbody>
+  ${F.map(x=>{const b=BLQ[bk(x.cl,x.su)],v=vjOf(x.cl,x.su);return`<tr><td><b>${esc(x.cl)}</b></td><td>${esc(x.su)}</td><td>${esc(x.fl||'')}</td><td class="num">${n0(x.a)}</td><td class="num">${n0(x.s)}</td><td class="num"><b>${n0(x.a-x.s)}</b></td><td class="num"><span class="pill ${p(x.s,x.a)>=0.8?'ok':p(x.s,x.a)>=0.4?'warn':'bad'}">${pct(p(x.s,x.a))}</span></td><td class="num">${mon(x.va-x.vs)}</td><td>${b?`<span class="pill bq">🚫 ${esc(b.motivo)}</span>`:v?`<span class="pill ok">✅ Viaje ${fd(v.fecha)}</span>`:'<span class="pill warn">Sin viaje</span>'}</td></tr>`}).join('')}</tbody></table></div></div></div>`:'<p class="empty">Salió todo lo autorizado.</p>';renderSeg()}
+let ISEG='48';
+function renderSeg(){const o=[CTRL.c24&&['24','⏰ Faltante 24 hs'],['48','📊 Detalle 48 hs por cliente'],(Object.keys(BLQ).length||BLOG.length)&&['bq','🚫 No quieren recibir']].filter(Boolean);if(!o.some(x=>x[0]===ISEG))ISEG='48';
+  $('iseg').innerHTML='<span class="count" style="padding:7px 4px 0 0">Ver:</span>'+o.map(([k,t])=>`<button type="button" role="tab" aria-selected="${k===ISEG}" data-seg="${k}" class="${k===ISEG?'on':''}">${t}</button>`).join('');
+  $('i24').classList.toggle('on',ISEG==='24');$('ilist2').classList.toggle('on',ISEG==='48');$('ibloq').classList.toggle('on',ISEG==='bq')}
+$('iseg').addEventListener('click',e=>{const b=e.target.closest('[data-seg]');if(!b)return;ISEG=b.dataset.seg;renderSeg()});
 
 // ---- importaciones ----
 let iopen=new Set();
